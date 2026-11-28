@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>standard-roller-seal</AssemblyName>
     <RootNamespace>SolidCraftCsvTool</RootNamespace>
-    <Version>2.4.11</Version>
+    <Version>2.5.0</Version>
     <Product>标准辊密封批量生成 CLI</Product>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
@@ -14,6 +14,8 @@
     <Content Include="../../模板/标准辊密封.solidcraft" Link="模板/标准辊密封.solidcraft" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Include="../SolidCraftCsvTool/LocalTemplates.cs" Link="LocalTemplates.cs" />
     <Compile Include="../SolidCraftCsvTool/Core.cs" Link="Core.cs" />
+    <Compile Include="../SolidCraftCsvTool/CustomMachining.cs" Link="CustomMachining.cs" />
+    <Compile Include="../SolidCraftCsvTool/CustomMachiningModel.cs" Link="CustomMachiningModel.cs" />
     <Compile Include="../SolidCraftCsvTool/ControlClient.cs" Link="ControlClient.cs" />
     <Compile Include="../SolidCraftCsvTool/HeadlessSession.cs" Link="HeadlessSession.cs" />
     <Compile Include="../SolidCraftCsvTool/Exporter.cs" Link="Exporter.cs" />

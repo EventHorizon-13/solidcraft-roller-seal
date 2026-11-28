@@ -6,23 +6,28 @@ using Microsoft.VisualBasic.FileIO;
 
 namespace SolidCraftCsvTool;
 
-public sealed record PreparedRow(string Name, Dictionary<string, string> Parameters);
+public sealed record PreparedRow(string Name, Dictionary<string, string> Parameters, CustomMachining? Machining = null);
 public sealed record Bounds(double[] Min, double[] Max, int Bodies);
 
 public static class ModelRules
 {
-    public static readonly string[] Columns = ["编号", "孔数", "孔径", "孔距", "高度", "宽度", "子头", "母槽", "左半圆", "右半圆", "左斜边", "右斜边", "斜边Y", "斜边Z", "子头宽", "子头突出", "母槽宽", "母槽深"];
+    public static readonly string[] Columns = ["编号", "孔数", "孔径", "孔距", "高度", "宽度", "子头", "母槽", "左半圆", "右半圆", "左斜边", "右斜边", "斜边Y", "斜边Z", "子头宽", "子头突出", "母槽宽", "母槽深", CustomMachining.Column];
     public static readonly HashSet<string> Flags = ["子头", "母槽", "左半圆", "右半圆", "左斜边", "右斜边"];
     public static readonly string[] ParameterNames = ["孔数", "辊径", "辊距", "实体高度", "密封宽度", "子头开关", "母槽开关", "左半孔开关", "右半孔开关", "左斜边开关", "右斜边开关", "斜边Y", "斜边Z", "子头宽", "子头突出", "母槽宽", "母槽深"];
     public const int RequiredColumnCount=14;
     public static readonly string[] RequiredParameterNames=ParameterNames.Take(RequiredColumnCount-1).ToArray();
     public static readonly string[] OptionalParameterNames=ParameterNames.Skip(RequiredColumnCount-1).ToArray();
-    public static string[] DefaultRow(string name = "1") => [name, "5", "90", "120", "105", "200", "1", "1", "0", "0", "0", "0", "30", "30", "", "", "", ""];
+    public static string[] DefaultRow(string name = "1") => [name, "5", "90", "120", "105", "200", "1", "1", "0", "0", "0", "0", "30", "30", "", "", "", "", ""];
     public static string[] ExpandRow(string[] row)
     {
-        if(row.Length==Columns.Length)return row;
-        // Older CSVs exposed a final fit-clearance column. Ignore it on import.
-        if(row.Length==Columns.Length+1)return row.Take(Columns.Length).ToArray();
+        if (row.Length == Columns.Length)
+        {
+            // A legacy array could include the old numeric fit-clearance cell.
+            if (decimal.TryParse(row[^1], NumberStyles.Number, CultureInfo.InvariantCulture, out _))
+                return row.Take(Columns.Length - 1).Append("").ToArray();
+            return row;
+        }
+        if (row.Length == Columns.Length - 1) return row.Append("").ToArray();
         if(row.Length==RequiredColumnCount)return row.Concat(Enumerable.Repeat("",Columns.Length-RequiredColumnCount)).ToArray();
         throw new InvalidDataException("参数列数不正确，请使用CSV模板。");
     }
@@ -47,7 +52,7 @@ public static class ModelRules
             if (Regex.IsMatch(name.Split('.')[0], "^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$", RegexOptions.IgnoreCase)) name = "_" + name;
             if (!names.Add(name)) throw new InvalidDataException($"第 {line} 行编号重复：{name}");
             var numbers = new decimal[Columns.Length];
-            for (int i = 1; i < Columns.Length; i++)
+            for (int i = 1; i < Columns.Length - 1; i++)
             {
                 if(i>=RequiredColumnCount&&row[i].Length==0)continue;
                 if (!decimal.TryParse(row[i], NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out numbers[i]))
@@ -56,7 +61,7 @@ public static class ModelRules
                     throw new InvalidDataException($"第 {line} 行 {Columns[i]} 只能为 0 或 1。");
                 row[i] = numbers[i].ToString(CultureInfo.InvariantCulture);
             }
-            for(int i=RequiredColumnCount;i<Columns.Length;i++)
+            for(int i=RequiredColumnCount;i<Columns.Length-1;i++)
                 if(row[i].Length>0&&numbers[i]<=0)
                     throw new InvalidDataException($"第 {line} 行 {Columns[i]} 必须为正数。");
             decimal holes = numbers[1];
@@ -68,7 +73,15 @@ public static class ModelRules
             for (int i = 12; i <= 13; i++) if (numbers[i] < 0) throw new InvalidDataException($"第 {line} 行 {Columns[i]} 不能小于 0。");
             if ((numbers[10] == 1 || numbers[11] == 1) && (numbers[12] == 0 || numbers[13] == 0))
                 throw new InvalidDataException($"第 {line} 行启用斜边时，斜边Y、斜边Z都必须大于 0。");
-            result.Add(new(name, ParameterNames.Select((p, i) => (p, value: row[i + 1])).Where(x=>x.value.Length>0).ToDictionary(x => x.p, x => x.value)));
+            try
+            {
+                var custom = CustomMachining.Read(row[^1]);
+                var prepared = new PreparedRow(name, ParameterNames.Select((p, i) => (p, value: row[i + 1]))
+                    .Where(x => x.value.Length > 0).ToDictionary(x => x.p, x => x.value), custom.IsEmpty ? null : custom);
+                if (!custom.IsEmpty) _ = new MachiningPlan(prepared);
+                result.Add(prepared);
+            }
+            catch (InvalidDataException ex) { throw new InvalidDataException($"第 {line} 行 {name}：{ex.Message}", ex); }
         }
         if (result.Count == 0) throw new InvalidDataException("请先添加参数行。");
         return result;
@@ -182,6 +195,8 @@ public static class CsvFiles
             var row = indices.Select(i => i<0?"":cells[i].Trim()).ToArray();
             foreach (int i in Enumerable.Range(0, ModelRules.Columns.Length).Where(i => ModelRules.Flags.Contains(ModelRules.Columns[i])))
                 if (row[i] != "0" && row[i] != "1") throw new InvalidDataException($"CSV 第 {rows.Count + 2} 行 {ModelRules.Columns[i]} 只能填 0 或 1。");
+            try { _ = CustomMachining.Read(row[^1]); }
+            catch (InvalidDataException ex) { throw new InvalidDataException($"CSV 第 {rows.Count + 2} 行：{ex.Message}", ex); }
             rows.Add(row);
         }
         if (rows.Count == 0) throw new InvalidDataException("CSV 没有数据行。");

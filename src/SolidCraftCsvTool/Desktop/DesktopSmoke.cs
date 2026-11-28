@@ -136,6 +136,50 @@ internal static class DesktopSmoke
         var image=new RenderTargetBitmap(Math.Max(1,(int)Math.Ceiling(window.ActualWidth)),Math.Max(1,(int)Math.Ceiling(window.ActualHeight)),96,96,PixelFormats.Pbgra32);image.Render(window);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using var file=File.Create(path);encoder.Save(file);
     }
+    static async Task VerifyMachiningWindows(MainWindow window, string? screenshot)
+    {
+        var row = ModelRules.Validate([ModelRules.DefaultRow()])[0];
+        var editor = new MachiningWindow(row, new(), window);
+        editor.Show();
+        await Settle(editor);
+        var tabs = All(editor).OfType<TabControl>().Single();
+        string[] names = ["非标孔距", "主视图", "上视图", "左视图"];
+        if (!tabs.Items.OfType<TabItem>().Select(x => x.Header?.ToString()).SequenceEqual(names))
+            throw new InvalidOperationException("非标加工界面的视图选项缺失。");
+        foreach (int tab in new[] { 1, 2, 3 })
+        {
+            tabs.SelectedIndex = tab;
+            await Settle(editor);
+            var buttons = All(editor).OfType<Button>().Where(b => b.IsVisible).ToArray();
+            if (!buttons.Any(b => Equals(b.Content, "添加切口")) ||
+                buttons.Any(b => Equals(b.Content, "添加孔组")) != (tab != 3))
+                throw new InvalidOperationException("异形切或打孔入口与视图不匹配。");
+        }
+        editor.Close();
+
+        PreviewMark[] marks =
+        [
+            new PreviewPath([new(0, 0), new(180, 0), new(180, 60), new(0, 60)], true, "VISIBLE"),
+            new PreviewArc(new(90, 30), 12, 0, 360, "VISIBLE"),
+            new PreviewLabel("主视图  Ø24", new(90, -16), 8, 0, "TEXT")
+        ];
+        var preview = new DrawingPreviewWindow(window, [new("测试零件", new(0, -22, 180, 60), marks)]);
+        preview.Show();
+        await Settle(preview);
+        if (screenshot != null) Capture(preview, Path.ChangeExtension(screenshot, "preview.png"));
+        var fullscreen = All(preview).OfType<Button>().Single(b => Equals(b.Content, "全屏"));
+        fullscreen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle(preview);
+        if (preview.WindowStyle != WindowStyle.None || preview.WindowState != WindowState.Maximized ||
+            !Equals(fullscreen.Content, "退出全屏"))
+            throw new InvalidOperationException("预览全屏未打开。");
+        fullscreen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle(preview);
+        if (preview.WindowStyle == WindowStyle.None || preview.WindowState != WindowState.Normal)
+            throw new InvalidOperationException("预览退出全屏后未恢复。");
+        preview.Close();
+    }
+
     internal static async Task Run(MainWindow window,string[] args)
     {
         double originalWidth=window.Width,originalHeight=window.Height;
@@ -148,6 +192,7 @@ internal static class DesktopSmoke
             window.SelectSmokeRow();await Settle(window);VerifySelectedRow(window,mode);window.ClearSmokeSelection();
         }
         DesktopApp.SetAppearance(AppearanceMode.Light);await Settle(window);
+        await VerifyMachiningWindows(window, Arg("--screenshot"));
         if(Arg("--screenshot") is string normal)
         {
             Capture(window,normal);
@@ -207,7 +252,7 @@ internal static class DesktopSmoke
         if(Math.Abs(reopened.Width-testWidth)>1||Math.Abs(reopened.Height-testHeight)>1)
             throw new InvalidOperationException("主窗口未恢复上次尺寸。");
         window.Width=originalWidth;window.Height=originalHeight;await Settle(window);window.SaveSettings();
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-success.txt"),"PASS: six-row data; WPS-style fill series/copy; bulk column editing; checkbox-header select-all; theme contrast; selected-cell outline and fill handle; selected settings-tab background and indicator; themed update prompt; aligned About dialog; adjustable log; main/settings/about/update prompt and minimum size; window size save/restore.");
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-success.txt"),"PASS: six-row data; WPS-style fill series/copy; bulk column editing; checkbox-header select-all; theme contrast; selected-cell outline and fill handle; selected settings-tab background and indicator; themed update prompt; aligned About dialog; adjustable log; main/settings/about/update prompt and minimum size; custom machining dialogs and preview fullscreen; window size save/restore.");
         window.Close();
     }
 }

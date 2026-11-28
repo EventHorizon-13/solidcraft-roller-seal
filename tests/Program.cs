@@ -4,6 +4,12 @@ using System.Text;
 using System.Text.Json;
 using SolidCraftCsvTool;
 
+if (args.Length == 4 && args[0] == "--custom-machining")
+{
+    await CustomMachiningChecks.RunAsync(args[1], args[2], args[3]);
+    return;
+}
+
 foreach(var expected in new Dictionary<string,Version>{
     ["win-2.4.10"]=new(2,4,10),
     ["v2.4.11"]=new(2,4,11),

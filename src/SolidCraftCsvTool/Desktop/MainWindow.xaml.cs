@@ -39,7 +39,20 @@ public partial class MainWindow : Window
             bool flag=ModelRules.Flags.Contains(name);table.Columns.Add(name,flag?typeof(bool):typeof(string));
             var binding=new Binding($"[{name}]"){Mode=BindingMode.TwoWay,UpdateSourceTrigger=UpdateSourceTrigger.PropertyChanged};
             DataGridColumn column;
-            if(flag)
+            if (name == CustomMachining.Column)
+            {
+                var button = new FrameworkElementFactory(typeof(Button));
+                button.SetBinding(ContentControl.ContentProperty, new Binding($"[{name}]") { Converter = new MachiningButtonLabel() });
+                button.SetBinding(UIElement.IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = Tools });
+                button.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 3, 4, 3));
+                button.AddHandler(Button.ClickEvent, new RoutedEventHandler(EditMachiningCell));
+                column = new DataGridTemplateColumn
+                {
+                    CellTemplate = new DataTemplate { VisualTree = button }, IsReadOnly = true,
+                    ClipboardContentBinding = new Binding($"[{name}]")
+                };
+            }
+            else if(flag)
             {
                 // Make the checkbox itself hit-testable in display mode so one click toggles it.
                 var checkStyle=new Style(typeof(CheckBox));
@@ -62,6 +75,7 @@ public partial class MainWindow : Window
                 column=new DataGridTextColumn{Binding=binding,ElementStyle=display,EditingElementStyle=edit};
             }
             column.Header=name.Replace("半圆","半孔");column.MinWidth=64;column.Width=new DataGridLength(1,DataGridLengthUnitType.Star);column.CanUserSort=false;
+            if (name == CustomMachining.Column) column.MinWidth = 100;
             grid.Columns.Add(column);
         }
         var headerStyle=new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader));
@@ -76,6 +90,9 @@ public partial class MainWindow : Window
         headerStyle.Setters.Add(new Setter(FrameworkElement.ToolTipProperty,"双击列头：批量修改；勾选列：全选/取消全选"));
         grid.ColumnHeaderStyle=headerStyle;
         grid.ItemsSource=table.DefaultView;InitializeSpreadsheetInteractions();ResolveLocalTemplates();AddRow(ModelRules.DefaultRow());InitializeUndoRedo();
+        grid.LoadingRow += (_, e) => e.Row.Header = (e.Row.GetIndex() + 1).ToString(CultureInfo.InvariantCulture);
+        table.DefaultView.ListChanged += (_, _) => UpdateRowCount();
+        UpdateRowCount();
         Closing+=OnClosing;
     }
     static double RestoreDimension(double value,double minimum,double available,double fallback)
@@ -119,7 +136,7 @@ public partial class MainWindow : Window
         if(double.IsFinite(savedHeight)&&savedHeight>=MinHeight)settings.windowHeight=savedHeight;
         settings.Save();
     }
-    void AddRow(string[] cells)=>table.Rows.Add(cells.Select((value,i)=>ModelRules.Flags.Contains(ModelRules.Columns[i])?(object)(value=="1"):value).ToArray());
+    void AddRow(string[] cells)=>table.Rows.Add(ModelRules.ExpandRow(cells).Select((value,i)=>ModelRules.Flags.Contains(ModelRules.Columns[i])?(object)(value=="1"):value).ToArray());
     void CommitRows(){grid.CommitEdit(DataGridEditingUnit.Cell,true);grid.CommitEdit(DataGridEditingUnit.Row,true);}
     List<string[]> GetRows()
     {
@@ -145,7 +162,53 @@ public partial class MainWindow : Window
         var dialog=new OpenFolderDialog{Title="选择输出文件夹",InitialDirectory=Directory.Exists(output.Text)?output.Text:""};
         if(dialog.ShowDialog(this)==true){output.Text=dialog.FolderName;SaveSettings();}
     });
-    void AddRowClick(object sender,RoutedEventArgs e)=>Guard(()=>RunUndoable(()=>AddRow(ModelRules.DefaultRow((table.Rows.Count+1).ToString()))));
+    void AddRowClick(object sender, RoutedEventArgs e) => Guard(() => RunUndoable(() =>
+    {
+        var rows = GetRows();
+        var used = rows.Select(r => r[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int sequence = rows.Count + 1;
+        while (used.Contains(sequence.ToString(CultureInfo.InvariantCulture))) sequence++;
+        string name = sequence.ToString(CultureInfo.InvariantCulture);
+        string[] row = rows.Count == 0 ? ModelRules.DefaultRow(name) : rows[^1].ToArray();
+        row[0] = name;
+        AddRow(row);
+        var item = table.DefaultView[table.Rows.Count - 1];
+        grid.SelectedCells.Clear();
+        grid.CurrentCell = new DataGridCellInfo(item, grid.Columns[0]);
+        grid.ScrollIntoView(item, grid.Columns[0]);
+        grid.Focus();
+    }));
+
+    void UpdateRowCount() => rowCount.Text = $"{table.Rows.Count} 件";
+    void UndoRowsClick(object sender, RoutedEventArgs e) => UndoSpreadsheet();
+    void RedoRowsClick(object sender, RoutedEventArgs e) => RedoSpreadsheet();
+
+    sealed class MachiningButtonLabel : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+            value is string text && !string.IsNullOrWhiteSpace(text) ? "已设置…" : "编辑…";
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+            throw new NotSupportedException();
+    }
+
+    void EditSelectedMachining(object sender, RoutedEventArgs e) =>
+        Guard(() => EditMachining((grid.CurrentCell.Item as DataRowView)?.Row ?? GetSelectedRows().FirstOrDefault() ?? (table.Rows.Count == 1 ? table.Rows[0] : null)));
+
+    void EditMachiningCell(object sender, RoutedEventArgs e) =>
+        Guard(() => EditMachining(((sender as FrameworkElement)?.DataContext as DataRowView)?.Row));
+
+    void EditMachining(DataRow? data)
+    {
+        if (data == null || table.Rows.IndexOf(data) < 0)
+            throw new InvalidDataException("请先选择要编辑的辊密封。");
+        var cells = GetRows()[table.Rows.IndexOf(data)];
+        var current = CustomMachining.Read(cells[^1]);
+        cells[^1] = "";
+        var prepared = ModelRules.Validate([cells])[0];
+        var editor = new MachiningWindow(prepared, current, this);
+        if (editor.ShowDialog() == true)
+            RunUndoable(() => data[CustomMachining.Column] = editor.ValueOnSave.Write());
+    }
     void DeleteSelected(object sender,RoutedEventArgs e)=>Guard(()=>RunUndoable(()=>{foreach(var row in GetSelectedRows())table.Rows.Remove(row);}));
     void CheckRows(object sender,RoutedEventArgs e)=>Guard(()=>SetStatus($"{ModelRules.Validate(GetRows()).Count} 行参数检查通过"));
     void ConfigureDrawing(object sender,RoutedEventArgs e)=>Guard(()=>
@@ -154,6 +217,45 @@ public partial class MainWindow : Window
         if(dialog.ShowDialog()==true){drawingOptions=dialog.Value;appearance=dialog.Appearance;SaveSettings();Log("设置已保存。");}
     });
     void ShowAbout(object sender,RoutedEventArgs e)=>new AboutWindow{Owner=this}.ShowDialog();
+    async void PreviewClick(object sender, RoutedEventArgs e) => await RunPreview();
+
+    async Task RunPreview()
+    {
+        if (cancellation != null) return;
+        try
+        {
+            ResolveLocalTemplates();
+            var rows = ModelRules.Validate(GetRows());
+            var options = drawingOptions;
+            cancellation = new();
+            SetRunning(true);
+            progressBar.Maximum = rows.Count;
+            progressBar.Value = 0;
+            var token = cancellation.Token;
+            await EnsureEngineAsync(token);
+            Progress<ExportProgress> progress = new(p =>
+            {
+                SetStatus(p.Message);
+                progressBar.Value = Math.Min(progressBar.Maximum, p.Completed);
+            });
+            var drawings = await Task.Run(async () =>
+            {
+                var pages = await Exporter.PreviewAsync(rows, Path.GetFullPath(nativeTemplatePath), ControlPort, progress, token);
+                return pages.Select(page =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    return MachiningDxf.CreatePreview(page, options);
+                }).ToArray();
+            }, token);
+            progressBar.Value = rows.Count;
+            SetStatus($"已生成 {drawings.Length} 页预览");
+            new DrawingPreviewWindow(this, drawings).ShowDialog();
+        }
+        catch (OperationCanceledException) { SetStatus("已停止预览"); }
+        catch (Exception ex) { SetStatus("预览失败"); ShowError(DescribeException(ex)); }
+        finally { cancellation?.Dispose(); cancellation = null; SetRunning(false); }
+    }
+
     async void RunExportClick(object sender,RoutedEventArgs e)=>await RunExport();
     async void RunDxfClick(object sender,RoutedEventArgs e)=>await RunExport(true);
     async void StepDrawingClick(object sender,RoutedEventArgs e)=>await RunStepDrawing();
@@ -164,7 +266,7 @@ public partial class MainWindow : Window
     void SetRunning(bool running)
     {
         Metadata.IsEnabled=!running;Tools.IsEnabled=!running;Info.IsEnabled=!running;Choices.IsEnabled=!running;grid.IsReadOnly=running;
-        run.IsEnabled=!running;runDxf.IsEnabled=!running;stop.IsEnabled=running;ScheduleFillHandleUpdate();
+        run.IsEnabled=!running;runDxf.IsEnabled=!running;preview.IsEnabled=!running;stop.IsEnabled=running;ScheduleFillHandleUpdate();
     }
     static string DescribeException(Exception ex)
     {

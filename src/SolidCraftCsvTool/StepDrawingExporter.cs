@@ -16,7 +16,7 @@ internal sealed record ObliqueProjection(double Dx, double Dy);
 internal sealed record StepFeatureSet(IReadOnlyList<DetectedArc> Arcs, double? Pitch, double? Diameter,
     IReadOnlyList<double> FrontBreaks, IReadOnlyList<double> FrontBreakY, IReadOnlyList<double> PlanBreakX, IReadOnlyList<double> PlanBreakY,
     IReadOnlyList<ObliqueProjection> PlanSlants, string Note);
-internal sealed record StepDrawingPage(string Name, Projection2 Front, Projection2 Top, Projection2 End, StepFeatureSet Features);
+internal sealed record StepDrawingPage(string Name, Projection2 Front, Projection2 Top, Projection2 End, StepFeatureSet Features, CustomMachining? Machining = null);
 
 public static class StepDrawingExporter
 {
@@ -112,7 +112,7 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
     }
 
     internal static async Task<StepDrawingPage> CaptureCurrentAsync(ControlClient client, string work, int index,
-        string name, IProgress<ExportProgress> progress, CancellationToken cancellation)
+        string name, IProgress<ExportProgress> progress, CancellationToken cancellation, CustomMachining? machining = null)
     {
         Directory.CreateDirectory(work);
         progress.Report(new($"正在从当前模型提取三视图 {index + 1}：{name}", index));
@@ -121,7 +121,7 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
             Projection2 front = await ExportProjection(client, work, $"{index:D4}-front.dxf", "front", cancellation);
             Projection2 top = await ExportProjection(client, work, $"{index:D4}-top.dxf", "top", cancellation);
             Projection2 end = await ExportProjection(client, work, $"{index:D4}-left.dxf", "left", cancellation);
-            return new(name, front, top, end, DxfFeatureDetector.Analyze(front, top));
+            return new(name, front, top, end, DxfFeatureDetector.Analyze(front, top), machining);
         }
         finally
         {
@@ -522,9 +522,15 @@ internal static class DxfFeatureDetector
         return values.Length == 0 ? 0 : values.Length % 2 == 1 ? values[values.Length / 2] : (values[values.Length / 2 - 1] + values[values.Length / 2]) / 2;
     }
 }
+internal abstract record PreviewMark(string Layer);
+internal sealed record PreviewPath(IReadOnlyList<Point2> Points, bool Closed, string Layer) : PreviewMark(Layer);
+internal sealed record PreviewArc(Point2 Center, double Radius, double Start, double End, string Layer) : PreviewMark(Layer);
+internal sealed record PreviewLabel(string Text, Point2 Position, double Height, double Rotation, string Layer) : PreviewMark(Layer);
+internal sealed record DrawingPreview(string Name, Box2 Bounds, IReadOnlyList<PreviewMark> Marks);
+
 internal static partial class MachiningDxf
 {
-    sealed class Writer(string path, DrawingOptions options) : IDisposable
+    sealed class Writer(string path, DrawingOptions options, List<PreviewMark>? preview = null) : IDisposable
     {
         readonly netDxf.DxfDocument document = new(netDxf.Header.DxfVersion.AutoCad2010) { BuildDimensionBlocks = true };
         readonly Dictionary<string, netDxf.Tables.Layer> layers = new();
@@ -567,9 +573,11 @@ internal static partial class MachiningDxf
         }
         public void Dispose()
         {
+            if (preview != null) return;
             if(!document.Save(path))throw new IOException("无法保存 DXF 2010 文件："+path);
             Dxf2010Compatibility.NormalizeRasterOwner(path);
         }
+        Point2 Move(Point2 p) => new(p.X + offsetX, p.Y + offsetY);
         netDxf.Vector2 World2(Point2 p)=>new(p.X+offsetX,p.Y+offsetY);
         netDxf.Vector3 World3(Point2 p)=>new(p.X+offsetX,p.Y+offsetY,0);
         void Add(netDxf.Entities.EntityObject entity,string layer)
@@ -589,6 +597,7 @@ internal static partial class MachiningDxf
                 double pad=Math.Max(ArrowSize,ExtensionBeyond);
                 parent.Add((x,y)=>{SetOffset(x,y);LinearDimension(a,b,line,text,rotation,drawGraphics);},new(box.MinX-pad,box.MinY-pad,box.MaxX+pad,box.MaxY+pad));return;
             }
+            if (preview != null) { drawGraphics(); return; }
             double distance=rotation==0 ? line.Y-a.Y : a.X-line.X;
             var dimension=new netDxf.Entities.LinearDimension(World2(a),World2(b),distance,rotation,Resources.Style)
             { UserText="<>",TextReferencePoint=World2(text) };
@@ -601,6 +610,14 @@ internal static partial class MachiningDxf
                 Box2 b=Union([new(center.X-radius,center.Y-radius,center.X+radius,center.Y+radius),TextBounds("Ø"+FormatDimension(radius*2),text,DimensionTextHeight,0)]);
                 recording.Add((x,y)=>{SetOffset(x,y);DiameterDimension(center,radius,text);},b);return;
             }
+            if (preview != null)
+            {
+                Point2 edge = new(center.X + radius, center.Y);
+                Line(center, edge);
+                Line(edge, text);
+                Text("Ø" + FormatDimension(radius * 2), text, DimensionTextHeight);
+                return;
+            }
             var dimension=new netDxf.Entities.DiametricDimension(World2(center),World2(new(center.X+radius,center.Y)),Resources.Style)
             {UserText="<>",TextReferencePoint=World2(text)};
             Add(dimension,"DIM");
@@ -609,11 +626,13 @@ internal static partial class MachiningDxf
         {
             if(Distance(a,b)<0.00001)return;
             if(recording!=null){recording.Add((x,y)=>{SetOffset(x,y);Line(a,b,layer);},DrawingResources.BoundsOf([a,b]));return;}
+            if (preview != null) { preview.Add(new PreviewPath([Move(a), Move(b)], false, layer)); return; }
             Add(new netDxf.Entities.Line(World3(a),World3(b)),layer);
         }
         public void Arc(Point2 center,double radius,double startDegrees,double endDegrees,string layer)
         {
             if(recording!=null){recording.Add((x,y)=>{SetOffset(x,y);Arc(center,radius,startDegrees,endDegrees,layer);},new(center.X-radius,center.Y-radius,center.X+radius,center.Y+radius));return;}
+            if (preview != null) { preview.Add(new PreviewArc(Move(center), radius, startDegrees, endDegrees, layer)); return; }
             static double N(double a)=>(a%360+360)%360;
             Add(new netDxf.Entities.Arc(World3(center),radius,N(startDegrees),N(endDegrees)),layer);
         }
@@ -622,11 +641,13 @@ internal static partial class MachiningDxf
             if(points.Count<2)return;
             if(layer!="HIDDEN"){for(int i=1;i<points.Count;i++)Line(points[i-1],points[i],layer);if(closed)Line(points[^1],points[0],layer);return;}
             if(recording!=null){recording.Add((x,y)=>{SetOffset(x,y);Polyline(points,closed,layer);},DrawingResources.BoundsOf(points));return;}
+            if (preview != null) { preview.Add(new PreviewPath(points.Select(Move).ToArray(), closed, layer)); return; }
             var poly=new netDxf.Entities.Polyline2D(points.Select(World2),closed){LinetypeGeneration=true};Add(poly,layer);
         }
         public void Text(string value,Point2 at,double height,string layer="TEXT",double rotation=0)
         {
             if(recording!=null){recording.Add((x,y)=>{SetOffset(x,y);Text(value,at,height,layer,rotation);},TextBounds(value,at,height,rotation));return;}
+            if (preview != null) { preview.Add(new PreviewLabel(value, Move(at), height, rotation, layer)); return; }
             var style=layer=="TEXT" ? Resources.Style.TextStyle : titleStyle;
             Add(new netDxf.Entities.Text(value.Replace("\r"," ").Replace("\n"," "),World3(at),height,style)
             {Alignment=netDxf.Entities.TextAlignment.MiddleCenter,Rotation=rotation},layer);
@@ -713,6 +734,15 @@ internal static partial class MachiningDxf
         if(pages.Count==0)throw new InvalidDataException("没有可写入汇总图的 STEP 加工图。");
         using var writer=new Writer(path,options??new DrawingOptions());
         Header(writer);RenderSheets(writer,pages);
+    }
+
+    internal static DrawingPreview CreatePreview(StepDrawingPage page, DrawingOptions options)
+    {
+        var marks = new List<PreviewMark>();
+        using var writer = new Writer("", options with { IncludeFrame = false }, marks);
+        Scene scene = PlanPage(writer, page, null);
+        scene.Render(0, 0);
+        return new(page.Name, scene.Bounds, marks);
     }
 
     static void Header(Writer w) => w.Initialize();

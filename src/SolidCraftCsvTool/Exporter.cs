@@ -8,7 +8,20 @@ public sealed record ExportProgress(string Message, int Completed = 0, bool Log 
 
 public static class Exporter
 {
-    public static async Task RunAsync(ExportOptions options, IProgress<ExportProgress> progress, CancellationToken cancellation)
+    public static Task RunAsync(ExportOptions options, IProgress<ExportProgress> progress, CancellationToken cancellation)
+        => RunCoreAsync(options, progress, cancellation);
+
+    internal static async Task<IReadOnlyList<StepDrawingPage>> PreviewAsync(List<PreparedRow> rows, string template,
+        int port, IProgress<ExportProgress> progress, CancellationToken cancellation)
+    {
+        var pages = new List<StepDrawingPage>();
+        await RunCoreAsync(new(rows, template, "", port, 0, false, false, ExportStep: false),
+            progress, cancellation, pages);
+        return pages;
+    }
+
+    static async Task RunCoreAsync(ExportOptions options, IProgress<ExportProgress> progress,
+        CancellationToken cancellation, List<StepDrawingPage>? preview = null)
     {
         string stamp=options.DateStamp??OutputNames.Stamp;
         string combinedName=OutputNames.FileName(options.CombinedFileName,".step",stamp);
@@ -18,7 +31,9 @@ public static class Exporter
         else if(options.ExportPdf)throw new InvalidDataException("导出 PDF 时必须提供加工图设置。");
         if(options.Combined&&options.Rows.Any(row=>(OutputNames.Part(row.Name,stamp)+".step").Equals(combinedName,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("组合 STEP 名不能与单件 STEP 名相同。");
-        string work = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SolidCraft", "csv-tool", "run-" + Guid.NewGuid().ToString("N"));
+        string work = preview != null
+            ? Path.Combine(Path.GetTempPath(), "roller-seal-preview-" + Guid.NewGuid().ToString("N"))
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SolidCraft", "csv-tool", "run-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
         bool success = false;
         try
@@ -29,8 +44,8 @@ public static class Exporter
                 .Concat(options.ExportCsv ? [Path.Combine(options.Output,csvName)] : Array.Empty<string>())
                 .Concat(options.Drawing!=null ? [Path.Combine(options.Output,options.Drawing.ResolvedFileName)] : Array.Empty<string>())
                 .Concat(options.Drawing!=null&&options.ExportPdf ? [Path.Combine(options.Output,Path.ChangeExtension(options.Drawing.ResolvedFileName,".pdf"))] : Array.Empty<string>()).ToArray();
-            if (!options.Overwrite && targets.Any(File.Exists)) throw new IOException("已有同名输出，请更换输出目录，或勾选“覆盖已有文件”。");
-            Directory.CreateDirectory(options.Output);
+            if (preview == null && !options.Overwrite && targets.Any(File.Exists)) throw new IOException("已有同名输出，请更换输出目录，或勾选“覆盖已有文件”。");
+            if (preview == null) Directory.CreateDirectory(options.Output);
             string template = Path.Combine(work, "template.solidcraft");
             File.Copy(options.Template, template);
             cancellation.ThrowIfCancellationRequested();
@@ -64,11 +79,19 @@ public static class Exporter
             List<StepDrawingPage> drawingPages = [];
             int completed = 0;
             List<string[]> snapshotRows=[];
+            bool previousWasCustom = false;
             foreach (var row in options.Rows)
             {
                 cancellation.ThrowIfCancellationRequested();
                 progress.Report(new($"正在生成 {completed + 1}/{options.Rows.Count}：{row.Name}", completed));
-                await client.ExecuteAsync("parameters.change", new { changes = ModelRules.ChangesWithDefaults(row,defaults) });
+                if (previousWasCustom) await client.ExecuteAsync("doc.open", new { path = template });
+                var changes = ModelRules.ChangesWithDefaults(row, defaults);
+                MachiningPlan? machining = row.Machining is { IsEmpty: false } ? new(row) : null;
+                if (machining is { HasCustomDistances: true })
+                    await CustomMachiningModel.SetRollerDistancesAsync(client, machining, changes);
+                await client.ExecuteAsync("parameters.change", new { changes });
+                if (machining != null) await CustomMachiningModel.ApplyAsync(client, machining, cancellation);
+                previousWasCustom = machining != null;
                 var check = await client.ExecuteAsync("parameters.list", new { filter = "user" });
                 var checks = check.GetProperty("parameters").EnumerateArray().Where(p => p.GetProperty("name").GetString() == "半孔校验").ToArray();
                 if (checks.Length != 1 || !checks[0].TryGetProperty("value", out var value) || !TryNumber(value, out double half) || Math.Abs(half) > 1e-9)
@@ -80,12 +103,19 @@ public static class Exporter
                     foreach (var feature in timeline.EnumerateArray())
                         if (feature.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null && !string.IsNullOrWhiteSpace(error.ToString()))
                             throw new IOException($"型号 {row.Name} 重算失败：{error}");
+                if (preview != null)
+                {
+                    preview.Add(await StepDrawingExporter.CaptureCurrentAsync(client, work, completed, row.Name,
+                        progress, cancellation, row.Machining));
+                    completed++;
+                    continue;
+                }
                 if(options.ExportCsv)
                 {
                     string[] snapshot=options.CsvRows!=null?ModelRules.ExpandRow(options.CsvRows[completed]).ToArray():
-                        new[]{row.Name}.Concat(ModelRules.ParameterNames.Select(p=>row.Parameters.GetValueOrDefault(p,""))).ToArray();
+                        new[]{row.Name}.Concat(ModelRules.ParameterNames.Select(p=>row.Parameters.GetValueOrDefault(p,""))).Append(row.Machining?.Write() ?? "").ToArray();
                     var actual=check.GetProperty("parameters").EnumerateArray().ToDictionary(p=>p.GetProperty("name").GetString()!);
-                    for(int column=ModelRules.RequiredColumnCount;column<ModelRules.Columns.Length;column++)
+                    for(int column=ModelRules.RequiredColumnCount;column<=ModelRules.ParameterNames.Length;column++)
                     {
                         string name=ModelRules.ParameterNames[column-1];
                         if(actual.TryGetValue(name,out var parameter)&&parameter.TryGetProperty("value",out var actualValue)&&TryNumber(actualValue,out double numeric))
@@ -97,7 +127,7 @@ public static class Exporter
                 cancellation.ThrowIfCancellationRequested();
                 string native = Path.Combine(work, OutputNames.Part(row.Name,stamp) + ".solidcraft"), step = Path.Combine(work, OutputNames.Part(row.Name,stamp) + ".step");
                 await client.ExecuteAsync("file.save_as", new { path = native, format = "container", cache = true, preview = true });
-                if(options.Drawing!=null)drawingPages.Add(await StepDrawingExporter.CaptureCurrentAsync(client,work,completed,row.Name,progress,cancellation));
+                if(options.Drawing!=null)drawingPages.Add(await StepDrawingExporter.CaptureCurrentAsync(client,work,completed,row.Name,progress,cancellation,row.Machining));
                 if(options.ExportStep)await client.ExecuteAsync("file.export", new { path = step, format = "step" });
                 PublishFile(native, Path.Combine(options.Output, Path.GetFileName(native)), options.Overwrite);
                 if(options.ExportStep)PublishFile(step, Path.Combine(options.Output, Path.GetFileName(step)), options.Overwrite);
@@ -146,13 +176,13 @@ public static class Exporter
             }
             success = true;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (preview == null && ex is not OperationCanceledException)
         {
             throw new IOException(ex.Message + "\n本次临时文件保留在：" + work, ex);
         }
         finally
         {
-            if (success) { try { Directory.Delete(work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            if (success || preview != null) { try { Directory.Delete(work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
             else progress.Report(new("临时文件已保留：" + work));
         }
     }

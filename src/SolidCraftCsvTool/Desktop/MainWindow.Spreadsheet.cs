@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.VisualBasic.FileIO;
 
 namespace SolidCraftCsvTool;
 
@@ -244,7 +245,32 @@ public partial class MainWindow
     void SpreadsheetPreviewKeyDown(object sender,KeyEventArgs e)
     {
         // Keep spreadsheet undo available after toolbar actions; let text editors keep their native Ctrl+Z.
-        if(Keyboard.FocusedElement is TextBoxBase)return;
+        if (e.Key == Key.F5 && cancellation == null)
+        {
+            _ = RunPreview();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && grid.IsKeyboardFocusWithin && !grid.IsReadOnly)
+        {
+            try
+            {
+                string text = Clipboard.GetText();
+                if (text.Length != 0 && (Keyboard.FocusedElement is not TextBoxBase || text.TrimEnd('\r', '\n').IndexOfAny(['\t', '\r', '\n']) >= 0))
+                {
+                    PasteCells(text);
+                    e.Handled = true;
+                }
+            }
+            catch (Exception ex) { ShowError(ex.Message); e.Handled = true; }
+            return;
+        }
+        if (grid.IsKeyboardFocusWithin && !grid.IsReadOnly && HandleTableKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
+        if(Keyboard.FocusedElement is TextBoxBase || grid.IsReadOnly)return;
         if((Keyboard.Modifiers&ModifierKeys.Control)==0)return;
         if(e.Key==Key.Z&&(Keyboard.Modifiers&ModifierKeys.Shift)!=0)
         {
@@ -260,11 +286,130 @@ public partial class MainWindow
         }
     }
 
+    bool HandleTableKey(KeyEventArgs e)
+    {
+        if (grid.CurrentCell.Item is not DataRowView item) return false;
+        int row = table.Rows.IndexOf(item.Row), column = grid.Columns.IndexOf(grid.CurrentCell.Column);
+        if (row < 0 || column < 0) return false;
+        string name = ModelRules.Columns[column];
+        var modifier = Keyboard.Modifiers;
+        if (modifier == ModifierKeys.Control && e.Key == Key.Enter && ModelRules.Flags.Contains(name))
+        {
+            if (!e.IsRepeat) RunUndoable(() => item.Row[name] = item.Row[name] is not true);
+            return true;
+        }
+        if (modifier != ModifierKeys.None) return false;
+        if (e.Key == Key.Delete && Keyboard.FocusedElement is not TextBoxBase)
+        {
+            var selected = GetSelectedCellPositions();
+            RunUndoable(() =>
+            {
+                foreach (var cell in selected.Where(cell => cell.Column < ModelRules.Columns.Length - 1))
+                {
+                    string key = ModelRules.Columns[cell.Column];
+                    table.Rows[cell.Row][key] = ModelRules.Flags.Contains(key) ? (object)false : "";
+                }
+            });
+            return true;
+        }
+        if (e.Key == Key.Enter && column == ModelRules.Columns.Length - 1)
+        {
+            Guard(() => EditMachining(item.Row));
+            return true;
+        }
+        if (e.Key == Key.Enter || Keyboard.FocusedElement is TextBox)
+        {
+            if (Keyboard.FocusedElement is TextBox editor)
+            {
+                if (e.Key == Key.Left && (editor.SelectionLength > 0 || editor.CaretIndex != 0)) return false;
+                if (e.Key == Key.Right && (editor.SelectionLength > 0 || editor.CaretIndex != editor.Text.Length)) return false;
+            }
+            var (rowStep, columnStep) = e.Key switch
+            {
+                Key.Enter or Key.Down => (1, 0),
+                Key.Up => (-1, 0),
+                Key.Left => (0, -1),
+                Key.Right => (0, 1),
+                _ => (0, 0)
+            };
+            if (rowStep == 0 && columnStep == 0) return false;
+
+            int nextRow = row + rowStep, nextColumn = column + columnStep;
+            if (nextRow < 0 || nextRow >= table.Rows.Count || nextColumn < 0 || nextColumn >= grid.Columns.Count)
+            {
+                if (e.Key == Key.Enter) CommitRows();
+                return true;
+            }
+            CommitRows();
+            grid.SelectedCells.Clear();
+            var next = table.DefaultView[nextRow];
+            grid.CurrentCell = new DataGridCellInfo(next, grid.Columns[nextColumn]);
+            if (!grid.SelectedCells.Contains(grid.CurrentCell)) grid.SelectedCells.Add(grid.CurrentCell);
+            grid.ScrollIntoView(next, grid.Columns[nextColumn]);
+            grid.Focus();
+            GetVisibleCell(new CellPosition(nextRow, nextColumn))?.Focus();
+            return true;
+        }
+        return false;
+    }
+
+    void PasteCells(string text)
+    {
+        if (grid.CurrentCell.Item is not DataRowView focused) return;
+        int firstRow = table.Rows.IndexOf(focused.Row);
+        int firstColumn = grid.Columns.IndexOf(grid.CurrentCell.Column);
+        if (firstRow < 0 || firstColumn < 0) return;
+
+        using var parser = new TextFieldParser(new StringReader(text))
+        {
+            TextFieldType = FieldType.Delimited, HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false
+        };
+        parser.SetDelimiters("\t");
+        var input = new List<string[]>();
+        while (!parser.EndOfData)
+        {
+            if (parser.ReadFields() is not { } cells) continue;
+            if (firstColumn + cells.Length > ModelRules.Columns.Length)
+                throw new InvalidDataException("粘贴内容超出参数列。");
+            input.Add(cells);
+        }
+        if (input.Count == 0) return;
+
+        RunUndoable(() =>
+        {
+            var used = table.Rows.Cast<DataRow>().Select(row => Convert.ToString(row[0]) ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            int sequence = table.Rows.Count + 1;
+            while (table.Rows.Count < firstRow + input.Count)
+            {
+                string name;
+                do { name = (sequence++).ToString(CultureInfo.InvariantCulture); } while (!used.Add(name));
+                AddRow(ModelRules.DefaultRow(name));
+            }
+            for (int i = 0; i < input.Count; i++)
+                for (int j = 0; j < input[i].Length; j++)
+                {
+                    string name = ModelRules.Columns[firstColumn + j];
+                    string value = input[i][j].Trim();
+                    object cell = value;
+                    if (ModelRules.Flags.Contains(name))
+                        cell = value.ToLowerInvariant() switch
+                        {
+                            "1" or "true" => true,
+                            "0" or "false" or "" => false,
+                            _ => throw new InvalidDataException($"第 {firstRow + i + 1} 件的{name}只能填 0 或 1。")
+                        };
+                    if (name == CustomMachining.Column) _ = CustomMachining.Read(value);
+                    table.Rows[firstRow + i][name] = cell;
+                }
+        });
+        SetStatus($"已粘贴 {input.Count} 行");
+    }
+
     void UpdateFillHandle()
     {
         if(fillDragging)return;
         var selected=GetSelectedCellPositions();
-        if(grid.IsReadOnly||selected.Count==0||!IsRectangle(selected))
+        if(grid.IsReadOnly||selected.Count==0||!IsRectangle(selected)||selected.Any(c=>c.Column==ModelRules.Columns.Length-1))
         {
             fillHandle.Visibility=Visibility.Collapsed;return;
         }
@@ -462,7 +607,7 @@ public partial class MainWindow
     int FillCells(IReadOnlyList<CellPosition> source,int targetRow,int targetColumn,bool controlDown)
     {
         if(source.Count==0||!IsRectangle(source))throw new InvalidOperationException("请先选择一个连续的矩形单元格区域。");
-        if(targetRow<0||targetRow>=table.Rows.Count||targetColumn<0||targetColumn>=ModelRules.Columns.Length)return 0;
+        if(targetRow<0||targetRow>=table.Rows.Count||targetColumn<0||targetColumn>=ModelRules.Columns.Length-1)return 0;
         int top=source.Min(c=>c.Row),bottom=source.Max(c=>c.Row);
         int left=source.Min(c=>c.Column),right=source.Max(c=>c.Column);
         bool extendVertical=targetRow<top||targetRow>bottom;
@@ -600,7 +745,7 @@ public partial class MainWindow
         var header=FindAncestor<DataGridColumnHeader>(e.OriginalSource as DependencyObject??e.Source as DependencyObject);
         if(header?.Column==null)return;
         int index=grid.Columns.IndexOf(header.Column);
-        if(index<0||index>=ModelRules.Columns.Length)return;
+        if(index<0||index>=ModelRules.Columns.Length-1)return;
         e.Handled=true;
         try
         {

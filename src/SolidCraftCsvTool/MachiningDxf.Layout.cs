@@ -39,6 +39,20 @@ internal static partial class MachiningDxf
         double sideX=frontScene.Bounds.MaxX+writer.Options.ViewGap-endScene.Bounds.MinX;
         double planY=frontScene.Bounds.MinY-writer.Options.ViewGap-planScene.Bounds.MaxY;
         var result=new Scene();result.Include(frontScene);result.Include(planScene,0,planY);result.Include(endScene,sideX,0);
+        if (page.Machining is { } machining)
+        {
+            double y = result.Bounds.MinY - writer.DimensionRow;
+            var notes = writer.Record(() =>
+            {
+                foreach (string note in machining.DrawingNotes())
+                {
+                    double textHeight = writer.DimensionTextHeight;
+                    writer.Text(note, new(TextWidth(note, textHeight)/2, y), textHeight);
+                    y -= textHeight * 1.55;
+                }
+            });
+            result.Include(notes);
+        }
         return result;
     }
 
