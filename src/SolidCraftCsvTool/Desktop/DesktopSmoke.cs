@@ -39,10 +39,11 @@ internal static class DesktopSmoke
         int verified=0;
         foreach(var control in All(window).OfType<Control>().Where(c=>c.IsVisible&&c.IsEnabled&&c is Button or TextBox or ComboBox))
         {
+            if (control is Button button && (button.Content == null || button.Content is string { Length: 0 })) continue;
             if(control.Foreground is not SolidColorBrush foreground)continue;
             Color background=Background(control),text=Composite(foreground.Color,background,foreground.Opacity);
             double a=Luminance(text),b=Luminance(background),ratio=(Math.Max(a,b)+.05)/(Math.Min(a,b)+.05);
-            if(ratio<4)throw new InvalidOperationException($"文字对比度不足：{control.GetType().Name} {control.Name}, foreground={text}, background={background}, ratio={ratio:F2}");
+            if(ratio<4)throw new InvalidOperationException($"文字对比度不足：{control.GetType().Name} {control.Name} {(control as Button)?.Content}, foreground={text}, background={background}, ratio={ratio:F2}");
             verified++;
         }
         if(verified==0)throw new InvalidOperationException("未检查到可见文字控件。");

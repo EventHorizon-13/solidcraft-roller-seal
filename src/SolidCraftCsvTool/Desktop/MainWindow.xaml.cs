@@ -45,6 +45,9 @@ public partial class MainWindow : Window
                 button.SetBinding(ContentControl.ContentProperty, new Binding($"[{name}]") { Converter = new MachiningButtonLabel() });
                 button.SetBinding(UIElement.IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = Tools });
                 button.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 3, 4, 3));
+                button.SetResourceReference(Control.BackgroundProperty, "GridActionBackgroundBrush");
+                button.SetResourceReference(Control.ForegroundProperty, "GridActionForegroundBrush");
+                button.SetResourceReference(Control.BorderBrushProperty, "GridCellBorderBrush");
                 button.AddHandler(Button.ClickEvent, new RoutedEventHandler(EditMachiningCell));
                 column = new DataGridTemplateColumn
                 {

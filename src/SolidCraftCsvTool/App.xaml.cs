@@ -35,6 +35,8 @@ public partial class DesktopApp : Application
         SetBrush("GridSelectionBorderBrush",dark?"#62758B":"#9CB7D4");
         SetBrush("GridCurrentCellBorderBrush",dark?"#8DD6FF":"#0067C0");
         SetBrush("GridCellBorderBrush",dark?"#4B5159":"#D1D8E0");
+        SetBrush("GridActionBackgroundBrush",dark?"#242830":"#FFFFFF");
+        SetBrush("GridActionForegroundBrush",dark?"#E5E7EB":"#333333");
         SetBrush("TabSelectedBackgroundBrush",dark?"#394759":"#DDEBFA");
         SetBrush("TabUnselectedForegroundBrush",dark?"#D1D8E2":"#343A40");
         SetBrush("TabSelectedBorderBrush",dark?"#62758B":"#9CB7D4");

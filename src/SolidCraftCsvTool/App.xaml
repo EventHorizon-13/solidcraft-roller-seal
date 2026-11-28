@@ -9,6 +9,8 @@
   <SolidColorBrush x:Key="GridSelectionBorderBrush" Color="#9CB7D4"/>
   <SolidColorBrush x:Key="GridCurrentCellBorderBrush" Color="#0067C0"/>
   <SolidColorBrush x:Key="GridCellBorderBrush" Color="#D1D8E0"/>
+  <SolidColorBrush x:Key="GridActionBackgroundBrush" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="GridActionForegroundBrush" Color="#333333"/>
   <SolidColorBrush x:Key="TabSelectedBackgroundBrush" Color="#DDEBFA"/>
   <SolidColorBrush x:Key="TabUnselectedForegroundBrush" Color="#343A40"/>
   <SolidColorBrush x:Key="TabSelectedBorderBrush" Color="#9CB7D4"/>
