@@ -789,31 +789,33 @@ public partial class MainWindow
 
     string? PromptWholeColumnValue(string name,string initial,bool numbering)
     {
-        var dialog=new Window
+        string title = numbering ? "批量修改编号" : $"批量修改“{name}”";
+        var dialog = new Window
         {
-            Title=numbering?"批量修改编号":$"批量修改“{name}”",
-            Width=460,SizeToContent=SizeToContent.Height,MinWidth=460,MaxWidth=460,
-            ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this,ShowInTaskbar=false,
-            FontFamily=new System.Windows.Media.FontFamily("Segoe UI, Microsoft YaHei UI"),FontSize=13
+            Title = title, Width = Math.Min(480, SystemParameters.WorkArea.Width), SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, ShowInTaskbar = false
         };
-        dialog.SetResourceReference(BackgroundProperty,"WindowBackground");
-        var root=new StackPanel{Margin=new Thickness(20)};
-        root.Children.Add(new TextBlock
-        {
-            Text=numbering
-                ?$"请输入编号前缀，系统将生成“前缀1、前缀2……”（共 {table.Rows.Count} 行）。"
-                :$"将把“{name}”列的所有数据统一改为以下内容：",
-            TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,12)
-        });
-        var input=new TextBox{Text=initial,MinHeight=32,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,0,16)};
-        root.Children.Add(input);
-        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
-        var cancel=new Button{Content="取消",MinWidth=78,Padding=new Thickness(14,6,14,6),IsCancel=true,Margin=new Thickness(0,0,8,0)};
-        var apply=new Button{Content="确定",MinWidth=78,Padding=new Thickness(14,6,14,6),IsDefault=true};
-        cancel.Click+=(_,_)=>dialog.DialogResult=false;
-        apply.Click+=(_,_)=>dialog.DialogResult=true;
-        buttons.Children.Add(cancel);buttons.Children.Add(apply);root.Children.Add(buttons);
-        dialog.Content=root;
+        DesktopChrome.Apply(dialog);
+        var body = new StackPanel { Margin = new(20, 18, 20, 18) };
+        body.Children.Add(DesktopChrome.Heading(title));
+        var description = DesktopChrome.Secondary(numbering
+            ? $"输入编号前缀后，将依次生成编号，共 {table.Rows.Count} 行。"
+            : $"以下值将应用到“{name}”列的全部 {table.Rows.Count} 行。");
+        description.Margin = new(0, 6, 0, 12);
+        body.Children.Add(description);
+        var input = new TextBox { Text = initial, MinHeight = 32, VerticalContentAlignment = VerticalAlignment.Center };
+        System.Windows.Automation.AutomationProperties.SetName(input, numbering ? "编号前缀" : name);
+        body.Children.Add(input);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = DesktopChrome.Button("取消");
+        cancel.IsCancel = true;
+        cancel.Margin = new(0, 0, 8, 0);
+        var apply = DesktopChrome.Button("应用到整列", primary: true);
+        apply.IsDefault = true;
+        apply.Click += (_, _) => dialog.DialogResult = true;
+        actions.Children.Add(cancel);
+        actions.Children.Add(apply);
+        dialog.Content = DesktopChrome.Dialog(body, actions);
         dialog.Loaded+=(_,_)=>{input.Focus();input.SelectAll();};
         return dialog.ShowDialog()==true?input.Text:null;
     }

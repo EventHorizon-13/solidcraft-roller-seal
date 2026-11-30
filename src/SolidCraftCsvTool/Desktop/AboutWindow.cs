@@ -11,62 +11,67 @@ internal sealed class AboutWindow : Window
 {
     internal AboutWindow()
     {
-        SetResourceReference(BackgroundProperty,"WindowBackground");
-        Title="关于";Width=520;SizeToContent=SizeToContent.Height;
-        ResizeMode=ResizeMode.NoResize;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        FontFamily=new System.Windows.Media.FontFamily("Segoe UI, Microsoft YaHei UI");FontSize=13;
+        Title = "关于";
+        Width = Math.Min(520, SystemParameters.WorkArea.Width);
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShowInTaskbar = false;
+        DesktopChrome.Apply(this);
 
-        var root=new Grid{Margin=new Thickness(24,20,24,20)};
-        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(46)});
-        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(16)});
-        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-        for(int i=0;i<3;i++)root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-        Content=root;
-
-        var icon=new Image
+        var body = new StackPanel { Margin = new(20, 18, 20, 18) };
+        var brand = new DockPanel();
+        var icon = new Image
         {
-            Source=new BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon.png")),
-            Width=46,Height=46,VerticalAlignment=VerticalAlignment.Top
+            Source = new BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon.png")),
+            Width = 48, Height = 48, Margin = new(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center
         };
-        Grid.SetColumn(icon,0);Grid.SetRowSpan(icon,2);root.Children.Add(icon);
+        DockPanel.SetDock(icon, Dock.Left);
+        brand.Children.Add(icon);
+        var header = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        header.Children.Add(DesktopChrome.Heading(AppBuildInfo.ProductName, 21));
+        header.Children.Add(DesktopChrome.Secondary("版本 " + AppBuildInfo.Version));
+        brand.Children.Add(header);
+        body.Children.Add(brand);
 
-        var header=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-        header.Children.Add(new TextBlock{Text=AppBuildInfo.ProductName,FontWeight=FontWeights.SemiBold,FontSize=17});
-        header.Children.Add(new TextBlock{Text="版本 "+AppBuildInfo.Version,FontSize=12,Opacity=.70,Margin=new Thickness(0,5,0,0)});
-        Grid.SetColumn(header,2);root.Children.Add(header);
-
-        var details=new Grid{Margin=new Thickness(0,12,0,0)};
-        details.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(84)});
-        details.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-        for(int i=0;i<4;i++)details.RowDefinitions.Add(new RowDefinition{Height=new GridLength(30)});
-        Grid.SetRow(details,1);Grid.SetColumn(details,2);root.Children.Add(details);
-        static TextBlock Label(string text)=>new()
+        var details = new Grid();
+        details.ColumnDefinitions.Add(new() { Width = new GridLength(88) });
+        details.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        var info = DesktopChrome.Surface(details);
+        info.Margin = new(0, 14, 0, 0);
+        info.Padding = new(12, 6, 12, 6);
+        body.Children.Add(info);
+        void AddDetail(string label, TextBlock value)
         {
-            Text=text,Opacity=.68,VerticalAlignment=VerticalAlignment.Center
-        };
-        void AddDetail(int row,string label,TextBlock value)
-        {
-            var caption=Label(label);Grid.SetRow(caption,row);details.Children.Add(caption);
-            Grid.SetColumn(value,1);Grid.SetRow(value,row);details.Children.Add(value);
+            int row = details.RowDefinitions.Count;
+            details.RowDefinitions.Add(new() { Height = GridLength.Auto, MinHeight = 26 });
+            var caption = DesktopChrome.Secondary(label);
+            caption.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetRow(caption, row);
+            details.Children.Add(caption);
+            Grid.SetRow(value, row);
+            Grid.SetColumn(value, 1);
+            details.Children.Add(value);
         }
-        AddDetail(0,"作者",Link("EventHorizon-13","https://github.com/EventHorizon-13"));
-        AddDetail(1,"构建时间",new TextBlock{Text=AppBuildInfo.BuildDate,VerticalAlignment=VerticalAlignment.Center});
-        AddDetail(2,"项目",Link("GitHub 项目主页","https://github.com/EventHorizon-13/solidcraft-roller-seal"));
-        var notices=new TextBlock{VerticalAlignment=VerticalAlignment.Center};
-        var noticeLink=new Hyperlink(new Run("组件与许可"));
-        noticeLink.Click+=(_,_)=>ShowNotices();
+        AddDetail("作者", Link("EventHorizon-13", "https://github.com/EventHorizon-13"));
+        AddDetail("构建时间", new TextBlock { Text = AppBuildInfo.BuildDate, VerticalAlignment = VerticalAlignment.Center });
+        AddDetail("项目", Link("GitHub 项目主页", "https://github.com/EventHorizon-13/solidcraft-roller-seal"));
+        var notices = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        var noticeLink = new Hyperlink(new Run("组件与许可"));
+        noticeLink.Click += (_, _) => ShowNotices();
         notices.Inlines.Add(noticeLink);
-        AddDetail(3,"许可",notices);
+        AddDetail("许可", notices);
 
-        var actions=new Grid{Margin=new Thickness(0,18,0,0)};
-        actions.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        actions.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-        actions.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        Grid.SetRow(actions,2);Grid.SetColumn(actions,0);Grid.SetColumnSpan(actions,3);root.Children.Add(actions);
+        var actions = new Grid();
+        actions.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        actions.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        actions.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Content = DesktopChrome.Dialog(body, actions);
 
-        var check=new Button{Content="检查更新",Padding=new Thickness(14,6,14,6)};
+        var check = DesktopChrome.Button("检查更新");
         var status=new TextBlock{Margin=new Thickness(12,0,12,0),VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
-        var close=new Button{Content="关闭",Padding=new Thickness(20,6,20,6),IsCancel=true};
+        var close = DesktopChrome.Button("关闭");
+        close.IsCancel = true;
         close.Click+=(_,_)=>Close();
         check.Click+=async(_,_)=>await CheckUpdateAsync(check,status);
         Grid.SetColumn(status,1);Grid.SetColumn(close,2);
@@ -99,14 +104,31 @@ internal sealed class AboutWindow : Window
             try{UpdateService.StartInstaller(stage);Application.Current.Shutdown();}
             catch{try{Directory.Delete(Path.GetDirectoryName(stage)!,true);}catch{}throw;}
         }
-        catch(Exception ex){status.Text="更新失败";MessageBox.Show(this,ex.Message,"更新失败",MessageBoxButton.OK,MessageBoxImage.Warning);}
+        catch(Exception ex){status.Text="更新失败";DesktopChrome.Notice(this, "更新失败", ex.Message, warning: true);}
         finally{if(IsLoaded){button.IsEnabled=true;button.Content="检查更新";}}
     }
     void ShowNotices()
     {
         string file=Path.Combine(AppContext.BaseDirectory,"THIRD_PARTY_NOTICES.md");
         string text=File.Exists(file)?File.ReadAllText(file):"SolidCraft CLI、netDxf、MLightCAD、Node.js、.NET。许可见软件包。";
-        new Window{Owner=this,Title="组件与许可",Width=700,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Content=new TextBox{Text=text,IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(16),Padding=new Thickness(8)}}.ShowDialog();
+        var dialog = new Window
+        {
+            Owner = this, Title = "组件与许可", Width = Math.Min(700, SystemParameters.WorkArea.Width),
+            Height = Math.Min(500, SystemParameters.WorkArea.Height), WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowInTaskbar = false
+        };
+        DesktopChrome.Apply(dialog);
+        var viewer = new TextBox
+        {
+            Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new(20, 0, 20, 12), Padding = new(10)
+        };
+        System.Windows.Automation.AutomationProperties.SetName(viewer, "组件许可内容");
+        var close = DesktopChrome.Button("关闭");
+        close.IsCancel = true;
+        close.HorizontalAlignment = HorizontalAlignment.Right;
+        close.Click += (_, _) => dialog.Close();
+        dialog.Content = DesktopChrome.Dialog(viewer, close, DesktopChrome.Header("组件与许可"));
+        dialog.ShowDialog();
     }
 }

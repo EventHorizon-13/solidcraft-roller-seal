@@ -135,9 +135,9 @@ internal static class DesktopSmoke
         if(dialog.Title!="发现新版本"||dialog.ActualHeight>240)
             throw new InvalidOperationException("更新确认窗口标题或尺寸不正确。");
         var buttons=All(dialog).OfType<Button>().ToArray();
-        if(!buttons.Any(b=>Equals(b.Content,"是"))||!buttons.Any(b=>Equals(b.Content,"否")))
-            throw new InvalidOperationException("更新确认窗口缺少“是／否”操作。");
-        var message=All(dialog).OfType<TextBlock>().FirstOrDefault(t=>t.Text.Contains("发现新版本")&&t.Text.Contains("自动重新启动"));
+        if(!buttons.Any(b=>Equals(b.Content,"下载并更新"))||!buttons.Any(b=>Equals(b.Content,"稍后")))
+            throw new InvalidOperationException("更新确认窗口缺少“下载并更新／稍后”操作。");
+        var message=All(dialog).OfType<TextBlock>().FirstOrDefault(t=>t.Text.Contains("当前版本")&&t.Text.Contains("自动重新启动"));
         if(message?.Foreground is not SolidColorBrush foreground)
             throw new InvalidOperationException("更新确认窗口缺少可读的版本提示文字。");
         Color background=Background(message),text=Composite(foreground.Color,background,foreground.Opacity);
@@ -153,8 +153,17 @@ internal static class DesktopSmoke
     }
     static void Capture(Window window,string path)
     {
-        var image=new RenderTargetBitmap(Math.Max(1,(int)Math.Ceiling(window.ActualWidth)),Math.Max(1,(int)Math.Ceiling(window.ActualHeight)),96,96,PixelFormats.Pbgra32);image.Render(window);
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using var file=File.Create(path);encoder.Save(file);
+        var dpi = VisualTreeHelper.GetDpi(window);
+        var image = new RenderTargetBitmap(
+            Math.Max(1, (int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX)),
+            Math.Max(1, (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY)),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        image.Render(window);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var file = File.Create(path);
+        encoder.Save(file);
     }
     static async Task VerifyMachiningWindows(MainWindow window, string? screenshot)
     {
@@ -166,6 +175,7 @@ internal static class DesktopSmoke
         string[] names = ["非标辊孔", "主视图", "上视图", "左视图"];
         if (!tabs.Items.OfType<TabItem>().Select(x => x.Header?.ToString()).SequenceEqual(names))
             throw new InvalidOperationException("非标加工界面的视图选项缺失。");
+        double width = editor.Width, height = editor.Height;
         editor.Width = editor.MinWidth;
         editor.Height = editor.MinHeight;
         foreach (int tab in new[] { 1, 2, 3 })
@@ -188,6 +198,10 @@ internal static class DesktopSmoke
             throw new InvalidOperationException("缺少水平位置与间距输入框。");
         if (screenshot != null)
         {
+            Capture(editor, Path.ChangeExtension(screenshot, "machining-compact.png"));
+            editor.Width = width;
+            editor.Height = height;
+            await Settle(editor);
             Capture(editor, Path.ChangeExtension(screenshot, "machining.png"));
             DesktopApp.SetAppearance(AppearanceMode.Dark);
             await Settle(editor);
@@ -205,7 +219,19 @@ internal static class DesktopSmoke
         var preview = new DrawingPreviewWindow(window, [new("测试零件", new(0, -22, 180, 60), marks)]);
         preview.Show();
         await Settle(preview);
-        if (screenshot != null) Capture(preview, Path.ChangeExtension(screenshot, "preview.png"));
+        if (screenshot != null)
+        {
+            Capture(preview, Path.ChangeExtension(screenshot, "preview.png"));
+            DesktopApp.SetAppearance(AppearanceMode.Dark);
+            await Settle(preview);
+            Capture(preview, Path.ChangeExtension(screenshot, "preview-dark.png"));
+            DesktopApp.SetAppearance(AppearanceMode.Light);
+            await Settle(preview);
+        }
+        var zoom = All(preview).OfType<Button>().Single(b => AutomationProperties.GetName(b) == "放大");
+        zoom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!All(preview).OfType<TextBlock>().Any(t => t.Text.Replace(" ", "") == "120%"))
+            throw new InvalidOperationException("预览缩放按钮未更新倍率。");
         var fullscreen = All(preview).OfType<Button>().Single(b => Equals(b.Content, "全屏"));
         fullscreen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Settle(preview);
@@ -217,6 +243,20 @@ internal static class DesktopSmoke
         if (preview.WindowStyle == WindowStyle.None || preview.WindowState != WindowState.Normal)
             throw new InvalidOperationException("预览退出全屏后未恢复。");
         preview.Close();
+    }
+
+    static void VerifyCompactWorkspace(MainWindow window)
+    {
+        var root = (FrameworkElement)window.Content;
+        foreach (string name in new[] { "grid", "output", "outputBase", "preview", "runDxf", "logToggle" })
+        {
+            var control = (FrameworkElement)window.FindName(name);
+            var bounds = control.TransformToAncestor(root).TransformBounds(new Rect(control.RenderSize));
+            var available = new Rect(root.RenderSize);
+            available.Inflate(1, 1);
+            if (!control.IsVisible || bounds.Width <= 0 || bounds.Height <= 0 || !available.Contains(bounds))
+                throw new InvalidOperationException($"窄窗口中控件 {name} 超出工作区。");
+        }
     }
 
     internal static async Task Run(MainWindow window,string[] args)
@@ -240,6 +280,12 @@ internal static class DesktopSmoke
         await Settle(window);
         if (window.Topmost == wasPinned) throw new InvalidOperationException("置顶开关未更新主窗口。");
         pin.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, wasPinned);
+        var logButton = (ToggleButton)window.FindName("logToggle");
+        logButton.IsChecked = true;
+        await Settle(window);
+        window.VerifyUi();
+        logButton.IsChecked = false;
+        await Settle(window);
         if(Arg("--screenshot") is string normal)
         {
             Capture(window,normal);
@@ -287,7 +333,7 @@ internal static class DesktopSmoke
         }
         if(Arg("--minimum-screenshot") is string minimum)
         {
-            window.Width=window.MinWidth;window.Height=window.MinHeight;DesktopApp.SetAppearance(AppearanceMode.Light);await Settle(window);window.VerifyUi();VerifyContrast(window);Capture(window,minimum);
+            window.Width=window.MinWidth;window.Height=window.MinHeight;DesktopApp.SetAppearance(AppearanceMode.Light);await Settle(window);window.VerifyUi();VerifyContrast(window);VerifyCompactWorkspace(window);Capture(window,minimum);
         }
         double testWidth=Math.Clamp(window.MinWidth+80,window.MinWidth,Math.Max(window.MinWidth,SystemParameters.WorkArea.Width));
         double testHeight=Math.Clamp(window.MinHeight+60,window.MinHeight,Math.Max(window.MinHeight,SystemParameters.WorkArea.Height));
@@ -299,7 +345,7 @@ internal static class DesktopSmoke
         if(Math.Abs(reopened.Width-testWidth)>1||Math.Abs(reopened.Height-testHeight)>1)
             throw new InvalidOperationException("主窗口未恢复上次尺寸。");
         window.Width=originalWidth;window.Height=originalHeight;await Settle(window);window.SaveSettings();
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-success.txt"),"PASS: six-row data; WPS-style fill series/copy; bulk column editing; checkbox-header select-all; theme contrast; selected-cell outline and fill handle; selected settings-tab background and indicator; themed update prompt; aligned About dialog; adjustable log; main/settings/about/update prompt and minimum size; custom machining dialogs and preview fullscreen; window size save/restore.");
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-success.txt"),"PASS: six-row data; WPS-style fill series/copy; bulk column editing; checkbox-header select-all; theme contrast; selected-cell outline and fill handle; selected settings-tab background and indicator; themed update prompt; aligned About dialog; collapsible task log; main/settings/about/update prompt and minimum size; responsive machining layout and preview zoom/fullscreen; window size save/restore.");
         window.Close();
     }
 }

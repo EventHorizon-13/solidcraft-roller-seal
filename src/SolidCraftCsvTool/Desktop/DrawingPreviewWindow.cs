@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -24,32 +25,31 @@ internal sealed class DrawingPreviewWindow : Window
         MinWidth = 540;
         MinHeight = 360;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FontFamily = owner.FontFamily;
-        FontSize = owner.FontSize;
-        SetResourceReference(BackgroundProperty, "WindowBackground");
+        DesktopChrome.Apply(this);
+        ShowInTaskbar = false;
         var layout = new DockPanel();
-        var toolbar = new DockPanel { Margin = new(12, 8, 12, 8) };
+        var toolbar = new DockPanel { Margin = new(16, 8, 16, 8) };
         DockPanel.SetDock(toolbar, Dock.Top);
         layout.Children.Add(toolbar);
 
-        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         DockPanel.SetDock(actions, Dock.Right);
         toolbar.Children.Add(actions);
-        Button fit = new() { Content = "适合窗口", Margin = new(0, 0, 6, 0) };
-        fit.Click += (_, _) => surface.Fit();
-        actions.Children.Add(fit);
+        AddCommand("−", "缩小", () => surface.ZoomBy(1 / 1.2));
+        AddCommand("+", "放大", () => surface.ZoomBy(1.2));
+        AddCommand("适合窗口", "适合窗口 (0)", surface.Fit);
+        fullscreen.Margin = new(0, 0, 4, 0);
         fullscreen.Click += (_, _) => ToggleFullscreen();
         actions.Children.Add(fullscreen);
-        var close = new Button { Content = "关闭", Margin = new(6, 0, 0, 0) };
-        close.Click += (_, _) => Close();
-        actions.Children.Add(close);
+        AddCommand("关闭", "关闭预览 (Esc)", Close);
+
         var selector = new ComboBox
         {
             ItemsSource = drawings.Select((drawing, i) => $"{i + 1} / {drawings.Count}   {drawing.Name}"),
-            HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 170, MaxWidth = 450,
-            ToolTip = "选择预览的零件"
+            MinWidth = 140, MaxWidth = 400, Margin = new(0, 0, 10, 0),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Center
         };
-        System.Windows.Automation.AutomationProperties.SetName(selector, "预览零件");
+        AutomationProperties.SetName(selector, "预览零件");
         selector.SelectionChanged += (_, _) =>
         {
             if (selector.SelectedIndex < 0) return;
@@ -58,15 +58,45 @@ internal sealed class DrawingPreviewWindow : Window
         };
         selector.SelectedIndex = 0;
         toolbar.Children.Add(selector);
-        var border = new Border { Child = surface, Margin = new(12, 0, 12, 12), BorderThickness = new(1), ClipToBounds = true };
-        border.SetResourceReference(Border.BorderBrushProperty, "GridCellBorderBrush");
+
+        var status = new DockPanel();
+        var zoom = DesktopChrome.Secondary("100%");
+        zoom.Margin = new(10, 0, 0, 0);
+        DockPanel.SetDock(zoom, Dock.Right);
+        status.Children.Add(zoom);
+        status.Children.Add(DesktopChrome.Secondary("滚轮缩放 · 拖动平移 · F11 全屏"));
+        surface.ZoomChanged += value => zoom.Text = $"{value:P0}";
+        var footer = DesktopChrome.Footer(status);
+        DockPanel.SetDock(footer, Dock.Bottom);
+        layout.Children.Add(footer);
+
+        var border = DesktopChrome.Surface(surface, "DesktopDrawingBackground");
+        border.Margin = new(16, 0, 16, 10);
+        border.ClipToBounds = true;
         layout.Children.Add(border);
         Content = layout;
+        surface.Focusable = true;
+        AutomationProperties.SetName(surface, "加工图画布");
+        void AddCommand(string label, string name, Action action)
+        {
+            var button = DesktopChrome.Button(label);
+            button.Margin = new(0, 0, 4, 0);
+            button.Click += (_, _) => action();
+            button.ToolTip = name;
+            AutomationProperties.SetName(button, name);
+            actions.Children.Add(button);
+        }
+
         surface.ToolTip = "滚轮缩放，拖动平移，F11 切换全屏";
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.F11 || e.Key == Key.Escape && expanded) ToggleFullscreen();
             else if (e.Key == Key.Escape) Close();
+            else if (e.Key is Key.Add or Key.OemPlus) surface.ZoomBy(1.2);
+            else if (e.Key is Key.Subtract or Key.OemMinus) surface.ZoomBy(1 / 1.2);
+            else if (e.Key is Key.D0 or Key.NumPad0) surface.Fit();
+            else if (surface.IsKeyboardFocused && e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
+                surface.PanBy(e.Key);
             else return;
             e.Handled = true;
         };
@@ -107,20 +137,51 @@ internal sealed class DrawingPreviewWindow : Window
         double zoom = 1;
         Vector pan;
         Point? drag;
-        static readonly Brush Ink = Brushes.Black;
-        static readonly Brush DimensionInk = new SolidColorBrush(Color.FromRgb(50, 71, 96));
-        static readonly Brush HiddenInk = Brushes.Gray;
+        public event Action<double>? ZoomChanged;
+        static readonly DependencyProperty PaperProperty = BrushProperty("Paper");
+        static readonly DependencyProperty InkProperty = BrushProperty("Ink");
+        static readonly DependencyProperty DimInkProperty = BrushProperty("DimInk");
+
+        public DrawingSurface()
+        {
+            SetResourceReference(PaperProperty, "DesktopDrawingBackground");
+            SetResourceReference(InkProperty, "DesktopDrawingInk");
+            SetResourceReference(DimInkProperty, "DesktopDrawingDimensions");
+        }
+
+        static DependencyProperty BrushProperty(string name) => DependencyProperty.Register(name, typeof(Brush),
+            typeof(DrawingSurface), new FrameworkPropertyMetadata(Brushes.Black, FrameworkPropertyMetadataOptions.AffectsRender));
 
         public void Fit()
         {
             zoom = 1;
             pan = new();
+            ZoomChanged?.Invoke(zoom);
+            InvalidateVisual();
+        }
+
+        public void ZoomBy(double factor, Vector at = default)
+        {
+            double next = Math.Clamp(zoom * factor, .25, 20);
+            pan = at - (at - pan) * (next / zoom);
+            zoom = next;
+            ZoomChanged?.Invoke(zoom);
+            InvalidateVisual();
+        }
+
+        public void PanBy(Key direction)
+        {
+            pan += direction switch
+            {
+                Key.Left => new Vector(-24, 0), Key.Right => new Vector(24, 0),
+                Key.Up => new Vector(0, -24), _ => new Vector(0, 24)
+            };
             InvalidateVisual();
         }
 
         protected override void OnRender(DrawingContext dc)
         {
-            dc.DrawRectangle(Brushes.White, null, new Rect(RenderSize));
+            dc.DrawRectangle((Brush)GetValue(PaperProperty), null, new Rect(RenderSize));
             if (Drawing is not { } drawing || RenderSize.Width < 1 || RenderSize.Height < 1) return;
             var bounds = drawing.Bounds;
             double scale = Math.Min(Math.Max(1, RenderSize.Width - 48) / Math.Max(1, bounds.Width),
@@ -129,9 +190,9 @@ internal sealed class DrawingPreviewWindow : Window
             Point P(Point2 point) => new(origin.X + (point.X - (bounds.MinX + bounds.MaxX) / 2) * scale,
                 origin.Y - (point.Y - (bounds.MinY + bounds.MaxY) / 2) * scale);
 
-            var solid = new Pen(Ink, 1.1);
-            var dimension = new Pen(DimensionInk, .85);
-            var hidden = new Pen(HiddenInk, .9) { DashStyle = DashStyles.Dash };
+            var solid = new Pen((Brush)GetValue(InkProperty), 1.1);
+            var dimension = new Pen((Brush)GetValue(DimInkProperty), .85);
+            var hidden = new Pen((Brush)GetValue(DimInkProperty), .9) { DashStyle = DashStyles.Dash };
             foreach (var mark in drawing.Marks)
             {
                 Pen pen = mark.Layer switch { "HIDDEN" => hidden, "DIM" or "TEXT" => dimension, _ => solid };
@@ -153,7 +214,7 @@ internal sealed class DrawingPreviewWindow : Window
                     case PreviewLabel label:
                         Point position = P(label.Position);
                         var formatted = new FormattedText(label.Text, CultureInfo.GetCultureInfo("zh-CN"),
-                            FlowDirection.LeftToRight, new Typeface("Segoe UI, Microsoft YaHei UI"),
+                            FlowDirection.LeftToRight, new Typeface(DesktopChrome.FontStack),
                             Math.Max(1, scale * label.Height), pen.Brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
                         dc.PushTransform(new RotateTransform(-label.Rotation, position.X, position.Y));
                         dc.DrawText(formatted, new Point(position.X - formatted.Width / 2, position.Y - formatted.Height / 2));
@@ -180,15 +241,13 @@ internal sealed class DrawingPreviewWindow : Window
         protected override void OnMouseWheel(MouseWheelEventArgs e)
         {
             var at = e.GetPosition(this) - new Point(RenderSize.Width / 2, RenderSize.Height / 2);
-            double next = Math.Clamp(zoom * Math.Pow(1.2, e.Delta / 120d), .25, 20);
-            pan = at - (at - pan) * (next / zoom);
-            zoom = next;
-            InvalidateVisual();
+            ZoomBy(Math.Pow(1.2, e.Delta / 120d), at);
             e.Handled = true;
         }
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
+            Focus();
             drag = e.GetPosition(this);
             CaptureMouse();
         }

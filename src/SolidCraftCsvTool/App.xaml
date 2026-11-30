@@ -3,6 +3,33 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  ThemeMode="System" ShutdownMode="OnMainWindowClose">
  <Application.Resources>
+  <FontFamily x:Key="DesktopFont">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
+  <FontFamily x:Key="DesktopIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+  <SolidColorBrush x:Key="DesktopBackgroundBrush" Color="#F3F3F3"/>
+  <SolidColorBrush x:Key="DesktopSurfaceBrush" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="DesktopHeaderBrush" Color="#F8F8F8"/>
+  <SolidColorBrush x:Key="DesktopTextBrush" Color="#202124"/>
+  <SolidColorBrush x:Key="DesktopSecondaryBrush" Color="#565C66"/>
+  <SolidColorBrush x:Key="DesktopBorderBrush" Color="#D8DCE1"/>
+  <SolidColorBrush x:Key="DesktopDrawingBackground" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="DesktopDrawingInk" Color="#212733"/>
+  <SolidColorBrush x:Key="DesktopDrawingDimensions" Color="#355579"/>
+  <Style x:Key="WorkspaceHeading" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="20"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="WorkspaceHint" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{DynamicResource DesktopSecondaryBrush}"/>
+   <Setter Property="FontSize" Value="12"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="WorkspacePanel" TargetType="Border">
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource DesktopBorderBrush}"/>
+   <Setter Property="Background" Value="{DynamicResource DesktopSurfaceBrush}"/>
+   <Setter Property="CornerRadius" Value="4"/>
+  </Style>
   <!-- Updated by DesktopApp.SetAppearance; DynamicResource keeps selection colors in sync. -->
   <SolidColorBrush x:Key="GridSelectionBackgroundBrush" Color="#DDEBFA"/>
   <SolidColorBrush x:Key="GridSelectionForegroundBrush" Color="#18283D"/>

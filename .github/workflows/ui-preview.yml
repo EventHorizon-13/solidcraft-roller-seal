@@ -23,7 +23,7 @@ jobs:
       - name: Compile Fluent desktop and run core checks
         shell: pwsh
         run: |
-          dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.4.11
+          dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release
           if ($LASTEXITCODE -ne 0) { throw 'Fluent desktop build failed' }
           dotnet run --project tests/CoreChecks.csproj -c Release -- work/core-checks
           if ($LASTEXITCODE -ne 0) { throw 'Core checks failed' }
@@ -55,6 +55,21 @@ jobs:
             throw 'Fluent appearance check failed'
           }
           Get-Content (Join-Path $appDir 'smoke-success.txt')
+      - name: Record review screenshots
+        if: github.ref_name == 'fix/windows-fluent' && matrix.os == 'windows-2025'
+        shell: pwsh
+        run: |
+          foreach ($name in @('window.png', 'dark.png', 'window.machining.png', 'settings.png', 'window.preview.png')) {
+            $path = Join-Path 'work/ui-previews' $name
+            if (-not (Test-Path $path)) { continue }
+            $payload = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path $path).Path))
+            $index = 0
+            for ($i = 0; $i -lt $payload.Length; $i += 3800) {
+              $size = [Math]::Min(3800, $payload.Length - $i)
+              Write-Output ('SHOT {0} {1:D4} {2}' -f $name, $index, $payload.Substring($i, $size))
+              $index++
+            }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -17,7 +17,7 @@ public partial class DesktopApp : Application
     internal static void SetAppearance(AppearanceMode mode)
     {
         selectedAppearance=mode;
-        Current.ThemeMode=mode switch
+        Current.ThemeMode=SystemParameters.HighContrast ? System.Windows.ThemeMode.System : mode switch
         {
             AppearanceMode.Dark=>System.Windows.ThemeMode.Dark,
             AppearanceMode.Light=>System.Windows.ThemeMode.Light,
@@ -30,23 +30,31 @@ public partial class DesktopApp : Application
     {
         bool dark=selectedAppearance==AppearanceMode.Dark ||
             selectedAppearance==AppearanceMode.Automatic && SystemUsesDarkApps();
-        SetBrush("GridSelectionBackgroundBrush",dark?"#394759":"#DDEBFA");
-        SetBrush("GridSelectionForegroundBrush",dark?"#F4F7FC":"#18283D");
-        SetBrush("GridSelectionBorderBrush",dark?"#62758B":"#9CB7D4");
-        SetBrush("GridCurrentCellBorderBrush",dark?"#8DD6FF":"#0067C0");
-        SetBrush("GridCellBorderBrush",dark?"#4B5159":"#D1D8E0");
-        SetBrush("GridActionBackgroundBrush",dark?"#242830":"#FFFFFF");
-        SetBrush("GridActionForegroundBrush",dark?"#E5E7EB":"#333333");
-        SetBrush("TabSelectedBackgroundBrush",dark?"#394759":"#DDEBFA");
-        SetBrush("TabUnselectedForegroundBrush",dark?"#D1D8E2":"#343A40");
-        SetBrush("TabSelectedBorderBrush",dark?"#62758B":"#9CB7D4");
-        SetBrush("TabIndicatorBrush",dark?"#58C8FF":"#0078D4");
-        SetBrush("TabHoverBackgroundBrush",dark?"#2D3239":"#EEF5FC");
-    }
+        SetBrush("DesktopBackgroundBrush", "#F3F3F3", "#111318", SystemColors.WindowBrush);
+        SetBrush("DesktopSurfaceBrush", "#FFFFFF", "#1A1D23", SystemColors.WindowBrush);
+        SetBrush("DesktopHeaderBrush", "#F8F8F8", "#1D2027", SystemColors.WindowBrush);
+        SetBrush("DesktopTextBrush", "#202124", "#E5E7EB", SystemColors.WindowTextBrush);
+        SetBrush("DesktopSecondaryBrush", "#565C66", "#ADB5C2", SystemColors.WindowTextBrush);
+        SetBrush("DesktopBorderBrush", "#D8DCE1", "#343940", SystemColors.WindowTextBrush);
+        SetBrush("DesktopDrawingBackground", "#FFFFFF", "#14171D", SystemColors.WindowBrush);
+        SetBrush("DesktopDrawingInk", "#212733", "#E5E7EB", SystemColors.WindowTextBrush);
+        SetBrush("DesktopDrawingDimensions", "#355579", "#9EC9FF", SystemColors.WindowTextBrush);
+        SetBrush("GridSelectionBackgroundBrush", "#DDEBFA", "#394759", SystemColors.HighlightBrush);
+        SetBrush("GridSelectionForegroundBrush", "#18283D", "#F4F7FC", SystemColors.HighlightTextBrush);
+        SetBrush("GridSelectionBorderBrush", "#9CB7D4", "#62758B", SystemColors.HighlightTextBrush);
+        SetBrush("GridCurrentCellBorderBrush", "#0067C0", "#8DD6FF", SystemColors.HotTrackBrush);
+        SetBrush("GridCellBorderBrush", "#D1D8E0", "#4B5159", SystemColors.WindowTextBrush);
+        SetBrush("GridActionBackgroundBrush", "#FFFFFF", "#242830", SystemColors.ControlBrush);
+        SetBrush("GridActionForegroundBrush", "#333333", "#E5E7EB", SystemColors.ControlTextBrush);
+        SetBrush("TabSelectedBackgroundBrush", "#DDEBFA", "#394759", SystemColors.HighlightBrush);
+        SetBrush("TabUnselectedForegroundBrush", "#343A40", "#D1D8E2", SystemColors.WindowTextBrush);
+        SetBrush("TabSelectedBorderBrush", "#9CB7D4", "#62758B", SystemColors.HighlightTextBrush);
+        SetBrush("TabIndicatorBrush", "#0078D4", "#58C8FF", SystemColors.HotTrackBrush);
+        SetBrush("TabHoverBackgroundBrush", "#EEF5FC", "#2D3239", SystemColors.ControlBrush);
 
-    static void SetBrush(string key,string hex)
-    {
-        Current.Resources[key]=new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        void SetBrush(string key, string light, string night, Brush contrast) =>
+            Current.Resources[key] = SystemParameters.HighContrast ? contrast :
+                new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? night : light));
     }
 
     static bool SystemUsesDarkApps()
@@ -67,7 +75,7 @@ public partial class DesktopApp : Application
         // System theme changes update WPF automatically; keep custom selection brushes synchronized.
         SystemEvents.UserPreferenceChanged+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>
         {
-            if(selectedAppearance==AppearanceMode.Automatic)ApplySelectionPalette();
+            SetAppearance(selectedAppearance);
         }));
         if(e.Args.Length==4&&e.Args[0]=="--apply-update")
         {try{Shutdown(UpdateInstaller.Apply(e.Args));}catch(Exception ex){MessageBox.Show(ex.Message,"更新失败");Shutdown(1);}return;}
@@ -79,7 +87,7 @@ public partial class DesktopApp : Application
             DispatcherUnhandledException+=(_,args)=>
             {
                 if(e.Args.Contains("--smoke-test")){File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-error.txt"),args.Exception.ToString());Shutdown(1);}
-                else MessageBox.Show(window,args.Exception.Message,"操作失败",MessageBoxButton.OK,MessageBoxImage.Error);
+                else DesktopChrome.Notice(window, "操作失败", args.Exception.Message, warning: true);
                 args.Handled=true;
             };
             if(e.Args.Contains("--smoke-test"))window.Loaded+=async(_,_)=>

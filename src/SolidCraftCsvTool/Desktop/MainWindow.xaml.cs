@@ -28,6 +28,8 @@ public partial class MainWindow : Window
     {
         this.settings=settings;drawingOptions=settings.drawing??new();appearance=settings.Appearance;
         InitializeComponent();
+        OutputLayout.SizeChanged += (_, _) => ArrangeOutput();
+        Loaded += (_, _) => ArrangeOutput();
         MinWidth=Math.Min(MinWidth,SystemParameters.WorkArea.Width);
         MinHeight=Math.Min(MinHeight,SystemParameters.WorkArea.Height);
         Width=RestoreDimension(settings.windowWidth,MinWidth,SystemParameters.WorkArea.Width,1360);
@@ -359,7 +361,24 @@ public partial class MainWindow : Window
         grid.Focus();
     }));
 
-    void UpdateRowCount() => rowCount.Text = $"{table.Rows.Count} 件";
+    void ArrangeOutput()
+    {
+        bool compact = OutputLayout.ActualWidth < 970;
+        int row = compact ? 1 : 0;
+        if (Grid.GetRow(Choices) == row && OutputLayout.ColumnDefinitions[1].Width.IsStar != compact) return;
+        Grid.SetRow(Choices, row);
+        Grid.SetColumn(Choices, compact ? 0 : 1);
+        OutputLayout.ColumnDefinitions[1].Width = compact ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
+        Choices.Margin = compact ? new Thickness(0, 4, 0, 0) : new Thickness(16, 0, 0, 0);
+    }
+
+    void ToggleLog(object sender, RoutedEventArgs e)
+    {
+        log.Visibility = logToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (log.IsVisible) log.ScrollToEnd();
+    }
+
+    void UpdateRowCount() => rowCount.Text = $"{table.Rows.Count} 件  ·  mm";
     void UndoRowsClick(object sender, RoutedEventArgs e) => UndoSpreadsheet();
     void RedoRowsClick(object sender, RoutedEventArgs e) => RedoSpreadsheet();
 
@@ -447,9 +466,14 @@ public partial class MainWindow : Window
     async void RunDxfClick(object sender,RoutedEventArgs e)=>await RunExport(true);
     async void StepDrawingClick(object sender,RoutedEventArgs e)=>await RunStepDrawing();
     void StopClick(object sender,RoutedEventArgs e){cancellation?.Cancel();stop.IsEnabled=false;SetStatus("当前命令完成后停止；已导出的文件保留。");}
-    void SetStatus(string text)=>status.Text=text;
+    void SetStatus(string text)
+    {
+        status.Text = text;
+        System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(status)
+            ?.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
+    }
     void Log(string text){log.AppendText($"{DateTime.Now:HH:mm:ss}  {text}{Environment.NewLine}");if(log.Text.Length>60000)log.Text=log.Text[^40000..];log.ScrollToEnd();}
-    void ShowError(string text)=>MessageBox.Show(this,text,"请检查",MessageBoxButton.OK,MessageBoxImage.Warning);
+    void ShowError(string text)=>DesktopChrome.Notice(this, "请检查", text, warning: true);
     void SetRunning(bool running)
     {
         Metadata.IsEnabled=!running;Tools.IsEnabled=!running;Info.IsEnabled=!running;Choices.IsEnabled=!running;grid.IsReadOnly=running;
@@ -508,7 +532,7 @@ public partial class MainWindow : Window
             await Task.Run(() => Exporter.RunAsync(options, progress, token));
             int drawingCount=createDrawing?rows.Count:0;
             SetStatus($"完成：{rows.Count} 个型号"+(createDrawing?$"，1 个 DXF"+(createPdf?$" 和 {drawingCount} 页 PDF":"") :"")); Log("输出目录：" + options.Output);
-            MessageBox.Show(this, $"已导出 {rows.Count} 个型号。"+(createDrawing?$"\n已生成汇总 DXF"+(createPdf?$" 和 {drawingCount} 页 A4 PDF":"")+"。":"")+$"\n{options.Output}", "导出完成", MessageBoxButton.OK, MessageBoxImage.Information);
+            DesktopChrome.Notice(this, "导出完成", $"已导出 {rows.Count} 个型号。"+(createDrawing?$"\n已生成汇总 DXF"+(createPdf?$" 和 {drawingCount} 页 A4 PDF":"")+"。":"")+$"\n{options.Output}");
             if(createDrawing)OpenCompletedDxf(Path.Combine(options.Output,drawing.ResolvedFileName));
         }
         catch (OperationCanceledException) { SetStatus("已停止，已导出的文件保留。"); Log("已按请求停止。"); }
@@ -541,7 +565,7 @@ public partial class MainWindow : Window
             await EnsureEngineAsync(cancellation.Token);
             await Task.Run(() => StepDrawingExporter.RunAsync(files, target, ControlPort, progress, cancellation.Token, drawing,createPdf));
             SetStatus($"加工图完成：1 个 DXF"+(createPdf?$" 和 {files.Length} 页 A4 PDF":"")); Log("汇总 DXF 输出文件夹：" + target);
-            MessageBox.Show(this, $"已生成 1 个汇总 DXF"+(createPdf?$" 和 {files.Length} 页 A4 PDF":"")+ $"，含 {files.Length} 张带尺寸标注的三视图，按输入文件名排序。尺寸单位为 mm，请在加工前核对。\n\n{Path.Combine(target, drawing.ResolvedFileName)}", "出图完成", MessageBoxButton.OK, MessageBoxImage.Information);
+            DesktopChrome.Notice(this, "出图完成", $"已生成 1 个汇总 DXF"+(createPdf?$" 和 {files.Length} 页 A4 PDF":"")+ $"，含 {files.Length} 张带尺寸标注的三视图，按输入文件名排序。尺寸单位为 mm，请在加工前核对。\n\n{Path.Combine(target, drawing.ResolvedFileName)}");
             OpenCompletedDxf(Path.Combine(target,drawing.ResolvedFileName));
         }
         catch (OperationCanceledException) { SetStatus("已停止；已完成的 DXF 保留。"); Log("三维模型批量出图已停止。"); }
@@ -560,7 +584,7 @@ public partial class MainWindow : Window
         catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             Log("DXF 已生成，自动打开失败："+ex.Message);
-            MessageBox.Show(this,"DXF 已生成，但无法自动打开。请检查 DXF 默认打开软件，或手动打开：\n"+file,"打开 DXF",MessageBoxButton.OK,MessageBoxImage.Information);
+            DesktopChrome.Notice(this, "打开 DXF", "DXF 已生成，但无法自动打开。请检查默认打开软件，或手动打开以下文件。\n" + file);
         }
     }
 
@@ -682,7 +706,8 @@ public partial class MainWindow : Window
         if(Tools.Children.OfType<Button>().Any(button=>Equals(button.Content,"复制选中")))
             throw new InvalidOperationException("参数工具栏仍显示已移除的“复制选中”操作。");
         ModelRules.Validate(GetRows());
-        if(log.ActualHeight<85)throw new InvalidOperationException("日志窗口默认高度过小。");
+        if (logToggle.IsChecked == true && (!log.IsVisible || log.ActualHeight < 85))
+            throw new InvalidOperationException("任务日志未展开或可用高度不足。");
         if(!run.IsEnabled||!runDxf.IsEnabled||stop.IsEnabled)throw new InvalidOperationException("初始按钮状态不正确。");
         if(table.Rows.Count==6&&!GetRows().Select(r=>r[0]).SequenceEqual(new[]{"1","2","3","4","5","6"}))throw new InvalidOperationException("编号必须完整且唯一。");
     }

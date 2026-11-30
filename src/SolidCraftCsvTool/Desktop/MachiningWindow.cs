@@ -110,22 +110,27 @@ internal sealed class MachiningWindow : Window
         Width = Math.Min(990, MaxWidth);
         Height = Math.Min(780, MaxHeight);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FontFamily = owner.FontFamily;
-        FontSize = owner.FontSize;
-        SetResourceReference(BackgroundProperty, "WindowBackground");
+        DesktopChrome.Apply(this);
+        ShowInTaskbar = false;
+        tabs.ItemContainerStyle = DesktopChrome.TabStyle();
+        tabs.Margin = new(20, 0, 20, 10);
+        tabs.Background = Brushes.Transparent;
 
-        var layout = new DockPanel { Margin = new(14) };
-        Content = layout;
-        var footer = new DockPanel { Margin = new(0, 8, 0, 0) };
-        DockPanel.SetDock(footer, Dock.Bottom);
-        layout.Children.Add(footer);
+        var footer = new DockPanel();
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         DockPanel.SetDock(actions, Dock.Right);
         footer.Children.Add(actions);
-        actions.Children.Add(Button("确定", Save));
-        actions.Children.Add(new Button { Content = "取消", IsCancel = true, MinWidth = 74, Padding = new(10, 4, 10, 4) });
+        var cancel = DesktopChrome.Button("取消");
+        cancel.IsCancel = true;
+        cancel.MinWidth = 76;
+        cancel.Margin = new(0, 0, 8, 0);
+        var save = DesktopChrome.Button("确定", primary: true);
+        save.MinWidth = 76;
+        save.Click += (_, _) => Save();
+        actions.Children.Add(cancel);
+        actions.Children.Add(save);
         footer.Children.Add(message);
-        layout.Children.Add(tabs);
+        Content = DesktopChrome.Dialog(tabs, footer, DesktopChrome.Header("非标加工", $"零件 {row.Name}"));
 
         AddDistances(current);
         foreach (var face in Enum.GetValues<MachiningFace>())
@@ -140,8 +145,7 @@ internal sealed class MachiningWindow : Window
     void AddDistances(CustomMachining current)
     {
         var pane = new StackPanel();
-        pane.Children.Add(PreviewPanel(rollerPreview));
-        pane.Children.Add(Hint(rollerSummary));
+        var sketch = PreviewPanel(rollerPreview, Hint(rollerSummary));
         legacyRollerDistances = current.RollerChain == null && current.HasCustomDistances ? current.RollerDistances : null;
         var segments = current.RollerChain ?? legacyRollerDistances;
         if (segments is { Length: > 0 }) rollerChain.Text = MachiningList.Display(segments);
@@ -153,7 +157,7 @@ internal sealed class MachiningWindow : Window
         rollerOffsets.ToolTip = "以基体上表面为 0；向上为正，向下为负。例如 0*2,-5,0*3。留空为 0。";
         pane.Children.Add(Hint("向上为正，向下为负；留空为 0。"));
         rollerOffsets.TextChanged += (_, _) => QueuePreview();
-        tabs.Items.Add(new TabItem { Header = "非标辊孔", Content = Scroll(pane) });
+        tabs.Items.Add(new TabItem { Header = "非标辊孔", Content = PreviewAndEditor(sketch, pane) });
     }
 
     void AddFace(MachiningFace face, CustomMachining current)
@@ -197,9 +201,8 @@ internal sealed class MachiningWindow : Window
         var (_, _, thickness) = standard.Size(face);
         var pane = new StackPanel();
         var sketch = previews[face] = new Schematic();
-        pane.Children.Add(PreviewPanel(sketch));
         var notice = previewNotices[face] = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        pane.Children.Add(Hint(notice));
+        var preview = PreviewPanel(sketch, Hint(notice));
         if (face != MachiningFace.Left)
         {
             var summary = defaultPositions[face] = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -224,7 +227,7 @@ internal sealed class MachiningWindow : Window
         cutGrid.CellEditEnding += (_, _) => QueuePreview();
         cutGrid.CurrentCellChanged += (_, _) => QueuePreview();
         pane.Children.Add(new Expander { Header = "异形切 / 切口", IsExpanded = true, Content = cutPanel, Margin = new(0, 4, 0, 6) });
-        tabs.Items.Add(new TabItem { Header = CustomMachining.FaceName(face), Content = Scroll(pane) });
+        tabs.Items.Add(new TabItem { Header = CustomMachining.FaceName(face), Content = PreviewAndEditor(preview, pane) });
     }
 
     FrameworkElement HoleEditor(MachiningFace face, CustomMachining current)
@@ -307,11 +310,39 @@ internal sealed class MachiningWindow : Window
         }
     }
 
-    static ScrollViewer Scroll(FrameworkElement child) => new()
+    static Grid PreviewAndEditor(FrameworkElement preview, FrameworkElement editor)
     {
-        Content = child, Margin = new(12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-    };
+        var layout = new Grid { Margin = new(10, 10, 10, 0) };
+        layout.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        layout.ColumnDefinitions.Add(new() { Width = new GridLength(0) });
+        layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        var scroll = new ScrollViewer
+        {
+            Content = editor, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Padding = new(0, 0, 6, 0)
+        };
+        Grid.SetRow(scroll, 1);
+        layout.Children.Add(preview);
+        layout.Children.Add(scroll);
+        bool wide = false;
+        layout.SizeChanged += (_, e) =>
+        {
+            bool useColumns = e.NewSize.Width >= 790;
+            if (wide == useColumns) return;
+            wide = useColumns;
+            layout.ColumnDefinitions[0].Width = new GridLength(wide ? 330 : 1, wide ? GridUnitType.Pixel : GridUnitType.Star);
+            layout.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            layout.RowDefinitions[0].Height = wide ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+            layout.RowDefinitions[1].Height = wide ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            Grid.SetColumn(scroll, wide ? 1 : 0);
+            Grid.SetRow(scroll, wide ? 0 : 1);
+            preview.Margin = wide ? new(0, 0, 14, 0) : new(0, 0, 0, 8);
+        };
+        preview.Margin = new(0, 0, 0, 8);
+        return layout;
+    }
 
     static FrameworkElement Field(string label, Control input)
     {
@@ -336,21 +367,25 @@ internal sealed class MachiningWindow : Window
     static TextBlock Hint(TextBlock text)
     {
         text.Margin = new(0, 4, 0, 8);
-        text.Opacity = .82;
+        text.SetResourceReference(TextBlock.ForegroundProperty, "DesktopSecondaryBrush");
         return text;
     }
 
-    static FrameworkElement PreviewPanel(Schematic sketch)
+    static FrameworkElement PreviewPanel(Schematic sketch, TextBlock caption)
     {
-        var pane = new DockPanel { Margin = new(0, 0, 0, 4) };
-        var title = SectionTitle("加工预览（示意图）");
-        DockPanel.SetDock(title, Dock.Top);
-        pane.Children.Add(title);
-        var border = new Border { Child = sketch, BorderThickness = new(1), CornerRadius = new(4), Height = 154 };
-        border.SetResourceReference(Border.BackgroundProperty, "GridActionBackgroundBrush");
-        border.SetResourceReference(Border.BorderBrushProperty, "GridCellBorderBrush");
-        pane.Children.Add(border);
-        return pane;
+        var content = new StackPanel();
+        var title = DesktopChrome.Heading("加工预览（示意图）", 16);
+        title.Margin = new(0, 0, 0, 6);
+        content.Children.Add(title);
+        sketch.Height = 126;
+        var drawing = DesktopChrome.Surface(sketch, "DesktopDrawingBackground");
+        drawing.ClipToBounds = true;
+        content.Children.Add(drawing);
+        content.Children.Add(caption);
+        var panel = DesktopChrome.Surface(content);
+        panel.Padding = new(10);
+        panel.VerticalAlignment = VerticalAlignment.Top;
+        return panel;
     }
 
     DataGrid NewGrid(System.Collections.IEnumerable source)
@@ -395,7 +430,9 @@ internal sealed class MachiningWindow : Window
 
     static Button Button(string title, Action action)
     {
-        var button = new Button { Content = title, MinWidth = 74, Padding = new(10, 4, 10, 4), Margin = new(0, 0, 6, 0) };
+        var button = DesktopChrome.Button(title);
+        button.MinWidth = 74;
+        button.Margin = new(0, 0, 6, 0);
         button.Click += (_, _) => action();
         return button;
     }
