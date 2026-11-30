@@ -38,6 +38,7 @@ internal static partial class MachiningDxf
             frontArcs=DrawView(writer,front);
             DrawFrontAnnotations(writer,front,frontArcs,page.Plan?.UsesExplicitRollerMarks == true);
             DrawDrillMarks(writer,front,page.Plan,MachiningFace.Front);
+            DrawMachiningDimensions(writer,front,page.Plan,MachiningFace.Front);
         });
         var planScene=writer.Record(() =>
         {
@@ -45,8 +46,9 @@ internal static partial class MachiningDxf
             DrawPlanAnnotations(writer,top,frontArcs.Where(a=>Math.Abs(a.Center.Y-front.Max.Y)<.08||Math.Abs(a.Center.Y-front.Min.Y)<.08).ToArray(),
                 CustomPlanBoreEdges(page.Plan, top));
             DrawDrillMarks(writer,top,page.Plan,MachiningFace.Top);
+            DrawMachiningDimensions(writer,top,page.Plan,MachiningFace.Top);
         });
-        var endScene=writer.Record(()=> {DrawView(writer,end);DrawEndAnnotations(writer,end);});
+        var endScene=writer.Record(()=> {DrawView(writer,end);DrawEndAnnotations(writer,end);DrawMachiningDimensions(writer,end,page.Plan,MachiningFace.Left);});
         double sideX=frontScene.Bounds.MaxX+writer.Options.ViewGap-endScene.Bounds.MinX;
         double planY=frontScene.Bounds.MinY-writer.Options.ViewGap-planScene.Bounds.MaxY;
         var result=new Scene();result.Include(frontScene);result.Include(planScene,0,planY);result.Include(endScene,sideX,0);
@@ -65,6 +67,56 @@ internal static partial class MachiningDxf
             result.Include(notes);
         }
         return result;
+    }
+
+    static void DrawMachiningDimensions(Writer writer, Map view, MachiningPlan? plan, MachiningFace face)
+    {
+        if (plan == null || view.Projection.ModelOrigin is not { } origin) return;
+        var (width, height, _) = plan.Size(face);
+        double baseX = origin.X + (face == MachiningFace.Left ? -plan.Width / 2 : 0);
+        double baseY = origin.Y + (face == MachiningFace.Top ? -plan.Width / 2 : -plan.Height);
+        Point2 Project(Point2 p) => view.At(baseX+p.X, baseY+p.Y);
+        var datum = Project(new(0,0));
+        var drills = DrillMarks(plan, face).Select(m => m.Point.Center).ToArray();
+        // Chain dimensions along the two datum axes locate every drilled center.
+        // Repeated coordinates share a dimension rather than duplicating labels.
+        var xs = drills.Select(p => p.X).Append(0).Distinct().OrderBy(x => x).ToArray();
+        var ys = drills.Select(p => p.Y).Append(0).Distinct().OrderBy(y => y).ToArray();
+        for (int i=1;i<xs.Length;i++)
+        {
+            double x1=datum.X+xs[i-1], x2=datum.X+xs[i];
+            double y=drills.First(p=>p.X==xs[i]).Y+datum.Y;
+            Horizontal(writer,x1,x2,y,view.Min.Y-writer.DimensionRow*3,writer.FormatDimension(xs[i]-xs[i-1]));
+        }
+        for (int i=1;i<ys.Length;i++)
+        {
+            double y1=datum.Y+ys[i-1], y2=datum.Y+ys[i];
+            double x=drills.First(p=>p.Y==ys[i]).X+datum.X;
+            Vertical(writer,x,view.Min.X-writer.DimensionRow*3,y1,y2,writer.FormatDimension(ys[i]-ys[i-1]));
+        }
+        // Exact profile parameters, after mirror/rotation, not inferred from tessellated edges.
+        int lane=0;
+        foreach (var (cut, _) in plan.Cuts.Where(c=>c.Cut.Face==face))
+        {
+            foreach (var (_, a, b) in MachiningPlan.CutDimensions(width,height,cut.Profile))
+            {
+                var p=Project(a);var q=Project(b);
+                double distance=Math.Abs(p.X-q.X)+Math.Abs(p.Y-q.Y);
+                if (distance<.05) continue;
+                double gap=writer.DimensionRow*(.65+lane*.45);
+                if (Math.Abs(p.Y-q.Y)<.05)
+                {
+                    double dimY=p.Y>datum.Y+height/2?p.Y+gap:p.Y-gap;
+                    Horizontal(writer,p.X,q.X,p.Y,dimY,writer.FormatDimension(distance));
+                }
+                else
+                {
+                    double dimX=p.X>datum.X+width/2?p.X+gap:p.X-gap;
+                    Vertical(writer,p.X,dimX,p.Y,q.Y,writer.FormatDimension(distance));
+                }
+            }
+            lane++;
+        }
     }
 
     static void DrawDrillMarks(Writer writer, Map view, MachiningPlan? plan, MachiningFace face)
