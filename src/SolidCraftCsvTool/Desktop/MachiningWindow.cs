@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
 using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -163,7 +165,12 @@ internal sealed class MachiningWindow : Window
         TextColumn(cutGrid, "切深", nameof(CutRow.Depth), 70);
         ChoiceColumn(cutGrid, "起切面", nameof(CutRow.Start), ["本侧", "对侧"], 72);
         ChoiceColumn(cutGrid, "旋转", nameof(CutRow.Rotation), ["0", "90", "180", "270"], 68);
-        cutGrid.Columns.Add(new DataGridCheckBoxColumn { Header = "镜像", Binding = new Binding(nameof(CutRow.Mirror)), Width = 60 });
+        var check = new FrameworkElementFactory(typeof(CheckBox));
+        check.SetBinding(ToggleButton.IsCheckedProperty, new Binding(nameof(CutRow.Mirror)) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
+        check.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        check.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        check.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => QueuePreview()));
+        cutGrid.Columns.Add(new DataGridTemplateColumn { Header = "镜像", CellTemplate = new DataTemplate { VisualTree = check }, Width = 60 });
         var (_, _, thickness) = standard.Size(face);
         var pane = new StackPanel();
         var sketch = previews[face] = new Schematic();
@@ -328,11 +335,22 @@ internal sealed class MachiningWindow : Window
         var grid = new DataGrid
         {
             ItemsSource = source, AutoGenerateColumns = false, CanUserAddRows = false, CanUserDeleteRows = false,
-            CanUserReorderColumns = false, CanUserSortColumns = false, GridLinesVisibility = DataGridGridLinesVisibility.All,
+            CanUserReorderColumns = false, CanUserSortColumns = false, GridLinesVisibility = DataGridGridLinesVisibility.Horizontal, AlternationCount = 2,
             HeadersVisibility = DataGridHeadersVisibility.Column, SelectionMode = DataGridSelectionMode.Single,
-            RowHeight = 34, ColumnHeaderHeight = 34, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            RowHeight = 32, ColumnHeaderHeight = 34, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
+        if (Owner is MainWindow main && main.FindName("grid") is DataGrid sourceGrid)
+        {
+            grid.CellStyle = sourceGrid.CellStyle;
+            grid.RowStyle = sourceGrid.RowStyle;
+            var header = new Style(typeof(DataGridColumnHeader));
+            header.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+            header.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
+            foreach (var property in new[] { Control.BackgroundProperty, Control.ForegroundProperty, Control.BorderBrushProperty })
+                header.Setters.Add(new Setter(property, new Binding(property.Name) { Source = grid }));
+            grid.ColumnHeaderStyle = header;
+        }
         grids.Add(grid);
         return grid;
     }
@@ -366,11 +384,17 @@ internal sealed class MachiningWindow : Window
             Width = width, IsReadOnly = readOnly
         });
 
-    static void ChoiceColumn(DataGrid grid, string title, string field, string[] choices, double width) =>
-        grid.Columns.Add(new DataGridComboBoxColumn
-        {
-            Header = title, ItemsSource = choices, SelectedItemBinding = new Binding(field), Width = width
-        });
+    void ChoiceColumn(DataGrid grid, string title, string field, string[] choices, double width)
+    {
+        // Always render a real ComboBox: no preliminary DataGrid edit click.
+        var combo = new FrameworkElementFactory(typeof(ComboBox));
+        combo.SetValue(ItemsControl.ItemsSourceProperty, choices);
+        combo.SetBinding(Selector.SelectedItemProperty, new Binding(field) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
+        combo.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 1, 2, 1));
+        combo.SetValue(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center);
+        combo.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((_, _) => QueuePreview()));
+        grid.Columns.Add(new DataGridTemplateColumn { Header = title, CellTemplate = new DataTemplate { VisualTree = combo }, Width = width });
+    }
 
     sealed class Schematic : FrameworkElement
     {
