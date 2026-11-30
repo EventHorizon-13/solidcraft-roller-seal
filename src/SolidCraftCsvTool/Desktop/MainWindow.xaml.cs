@@ -83,10 +83,7 @@ public partial class MainWindow : Window
                 display.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center));
                 display.Setters.Add(new Setter(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis));
                 display.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding($"[{name}]")));
-                var edit=new Style(typeof(TextBox));
-                edit.Setters.Add(new Setter(TextBox.TextAlignmentProperty,TextAlignment.Center));
-                edit.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty,VerticalAlignment.Center));
-                column=new DataGridTextColumn{Binding=binding,ElementStyle=display,EditingElementStyle=edit};
+                column=new DataGridTextColumn{Binding=binding,ElementStyle=display,EditingElementStyle=CreateCellEditorStyle()};
             }
             column.Header=name.Replace("半圆","半孔");column.MinWidth=64;column.Width=new DataGridLength(name == "编号" ? 96 : 80);column.CanUserSort=false;column.CanUserResize=true;
             if (name == CustomMachining.Column) { column.MinWidth = 112; column.Width = new DataGridLength(112); }
@@ -122,6 +119,31 @@ public partial class MainWindow : Window
         UpdateOptionalColumns();
         Closing+=OnClosing;
     }
+    internal static Style CreateCellEditorStyle()
+    {
+        // Use the cell itself as the only painted surface. A Fluent TextBox's
+        // default focused/hovered template otherwise paints its own background.
+        var style = new Style(typeof(TextBox));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
+        style.Setters.Add(new Setter(TextBox.TextAlignmentProperty, TextAlignment.Center));
+        style.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, new Binding(nameof(Control.Foreground))
+        { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(DataGridCell), 1) }));
+        style.Setters.Add(new Setter(TextBoxBase.CaretBrushProperty, new Binding(nameof(Control.Foreground))
+        { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(DataGridCell), 1) }));
+        var host = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost");
+        host.SetValue(Control.BackgroundProperty, Brushes.Transparent);
+        host.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        host.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
+        host.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+        style.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(TextBox)) { VisualTree = host }));
+        return style;
+    }
+
     bool optionalColumnsQueued;
     void ScheduleOptionalColumns()
     {
@@ -623,7 +645,7 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("重新打开特征未恢复尺寸列或数据。");
             // A user-resized column must remain unchanged when editing or toggling features.
             grid.Columns[3].Width = new DataGridLength(176);
-            var expectedWidths = grid.Columns.Select(c => c.Width).ToArray();
+            var expectedWidths = grid.Columns.Select(c => (c.Width.UnitType,c.Width.Value)).ToArray();
             table.Rows[0]["孔距"] = "60,120*4,60";
             table.Rows[0]["孔径"] = "90*2,85,90*2";
             UpdateOptionalColumns();
@@ -632,12 +654,12 @@ public partial class MainWindow : Window
             var plan = new MachiningPlan(prepared);
             if (plan.RollerCenters.Length != 5 || plan.RollerDiameters[2] != 85 || plan.Length != 600)
                 throw new InvalidOperationException("主表辊孔尺寸链未正确传递到加工模型。");
-            if (!grid.Columns.Select(c=>c.Width).SequenceEqual(expectedWidths))
+            if (!grid.Columns.Select(c=>(c.Width.UnitType,c.Width.Value)).SequenceEqual(expectedWidths))
                 throw new InvalidOperationException("输入尺寸链后列宽发生变化。");
             table.Rows[0]["孔距"] = "120";
             table.Rows[0]["左斜边"] = true;
             UpdateOptionalColumns();
-            if (!grid.Columns.Select(c=>c.Width).SequenceEqual(expectedWidths))
+            if (!grid.Columns.Select(c=>(c.Width.UnitType,c.Width.Value)).SequenceEqual(expectedWidths))
                 throw new InvalidOperationException("修改参数或切换特征后列宽发生变化。");
             table.Rows.Clear();
             AddRow(normalized);
