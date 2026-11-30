@@ -94,6 +94,24 @@ internal static class DesktopSmoke
             throw new InvalidOperationException("当前单元格的强调边框颜色不可见。");
         if(!window.FillHandleVisible)throw new InvalidOperationException("当前单元格的填充柄未显示。");
     }
+    static async Task VerifyCellEditingAppearance(MainWindow window)
+    {
+        var grid = (DataGrid)window.FindName("grid");
+        var before = All(grid).OfType<DataGridCell>().Single(c => c.IsVisible && c.IsSelected && c.IsKeyboardFocusWithin);
+        var background = before.Background;
+        if (!grid.BeginEdit()) throw new InvalidOperationException("无法进入参数单元格编辑。");
+        await Settle(window);
+        var editor = All(before).OfType<TextBox>().SingleOrDefault();
+        if (editor == null || editor.Background is not SolidColorBrush brush || brush.Color.A != 0 ||
+            editor.Template.FindName("PART_ContentHost", editor) is not ScrollViewer host ||
+            host.Background is not SolidColorBrush hostBrush || hostBrush.Color.A != 0 ||
+            !Equals(before.Background, background))
+            throw new InvalidOperationException("编辑参数时出现额外背景或改变了单元格背景。");
+        grid.CommitEdit(DataGridEditingUnit.Cell, true);
+        grid.CommitEdit(DataGridEditingUnit.Row, true);
+        await Settle(window);
+    }
+
     static void VerifySelectedTab(SettingsWindow dialog,int index)
     {
         if(dialog.Tabs.ItemContainerGenerator.ContainerFromIndex(index) is not TabItem tab)
@@ -212,7 +230,7 @@ internal static class DesktopSmoke
         {
             DesktopApp.SetAppearance(mode);await Settle(window);window.VerifyUi();VerifyContrast(window);VerifyGridHeaders(window,mode);
             window.VerifyMachiningButtonLayout();await Settle(window);
-            window.SelectSmokeRow();await Settle(window);VerifySelectedRow(window,mode);window.ClearSmokeSelection();
+            window.SelectSmokeRow();await Settle(window);VerifySelectedRow(window,mode);await VerifyCellEditingAppearance(window);window.ClearSmokeSelection();
         }
         DesktopApp.SetAppearance(AppearanceMode.Light);await Settle(window);
         await VerifyMachiningWindows(window, Arg("--screenshot"));

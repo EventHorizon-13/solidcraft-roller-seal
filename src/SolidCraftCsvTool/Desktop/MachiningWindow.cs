@@ -404,7 +404,7 @@ internal sealed class MachiningWindow : Window
         grid.Columns.Add(new DataGridTextColumn
         {
             Header = title, Binding = new Binding(field) { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged },
-            Width = width, IsReadOnly = readOnly
+            Width = width, IsReadOnly = readOnly, EditingElementStyle = MainWindow.CreateCellEditorStyle()
         });
 
     void ChoiceColumn(DataGrid grid, string title, string field, string[] choices, double width)
