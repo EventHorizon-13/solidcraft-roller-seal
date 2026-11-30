@@ -2,11 +2,17 @@
 
 面向标准辊密封零件的参数化建模与工程出图工具。通过参数表或 CSV 批量管理尺寸，自动调用随包提供的 SolidCraft CLI，生成三维模型和加工图文件。
 
-**版本：2.5.5**
+**版本：2.5.6**
 
 **支持平台：** Windows 10/11（x64、ARM64 桌面版）；Linux（amd64、ARM64 命令行版）。目前没有 macOS 桌面版。
 
 [下载最新正式版](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/latest) · [查看所有版本](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases) · [查看构建与 UI 测试](https://github.com/EventHorizon-13/solidcraft-roller-seal/actions)
+
+## 2.5.6 更新日志
+
+- 重构 Windows 桌面界面，统一命令栏、参数表、输出区、状态栏和任务日志。
+- 非标加工窗口按宽度排列示意图与参数。加工图预览支持深浅主题、键盘平移和缩放。
+- 统一设置、关于、更新和批量编辑弹窗，修正深色参数表的交替行与复选框可读性。
 
 ## 2.5.5 更新日志
 
@@ -104,19 +110,14 @@
   <img src="assets/screenshots/main-dark.png" width="49%" alt="主界面深色模式" />
 </p>
 
-### 出图设置
+### 非标加工与图纸预览
 
 <p align="center">
-  <img src="assets/screenshots/settings-light.png" width="49%" alt="出图设置浅色模式" />
-  <img src="assets/screenshots/settings-dark.png" width="49%" alt="出图设置深色模式" />
+  <img src="assets/screenshots/machining-light.png" width="49%" alt="非标加工窗口" />
+  <img src="assets/screenshots/drawing-dark.png" width="49%" alt="实际三视图的深色预览" />
 </p>
 
-### 关于页面
-
-<p align="center">
-  <img src="assets/screenshots/about-light.png" width="49%" alt="关于页面浅色模式" />
-  <img src="assets/screenshots/about-dark.png" width="49%" alt="关于页面深色模式" />
-</p>
+[出图设置](assets/screenshots/settings-light.png) · [关于](assets/screenshots/about-light.png)
 
 截图由 Windows UI 自动化检查生成。自动化还会检查深浅色模式、参数表选中单元格边框、填充柄、设置选项卡高亮、更新确认窗口和关于窗口布局。
 
@@ -242,7 +243,7 @@
 本地构建桌面项目需要 .NET 10 SDK：
 
 ```powershell
-dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.5.5
+dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.5.6
 ```
 
 第三方组件及许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。项目主页：[GitHub](https://github.com/EventHorizon-13/solidcraft-roller-seal)。
