@@ -57,7 +57,7 @@ public partial class MainWindow
     {
         return grid.SelectedCells
             .Select(cell=>new CellPosition(grid.Items.IndexOf(cell.Item),grid.Columns.IndexOf(cell.Column)))
-            .Where(cell=>cell.Row>=0&&cell.Row<table.Rows.Count&&cell.Column>=0&&cell.Column<grid.Columns.Count)
+            .Where(cell=>cell.Row>=0&&cell.Row<table.Rows.Count&&cell.Column>=0&&cell.Column<grid.Columns.Count&&grid.Columns[cell.Column].Visibility==Visibility.Visible)
             .Distinct().ToList();
     }
 
@@ -335,6 +335,8 @@ public partial class MainWindow
             if (rowStep == 0 && columnStep == 0) return false;
 
             int nextRow = row + rowStep, nextColumn = column + columnStep;
+            while (columnStep != 0 && nextColumn >= 0 && nextColumn < grid.Columns.Count && grid.Columns[nextColumn].Visibility != Visibility.Visible)
+                nextColumn += columnStep;
             if (nextRow < 0 || nextRow >= table.Rows.Count || nextColumn < 0 || nextColumn >= grid.Columns.Count)
             {
                 if (e.Key == Key.Enter) CommitRows();
@@ -359,6 +361,7 @@ public partial class MainWindow
         int firstRow = table.Rows.IndexOf(focused.Row);
         int firstColumn = grid.Columns.IndexOf(grid.CurrentCell.Column);
         if (firstRow < 0 || firstColumn < 0) return;
+        var pasteColumns = Enumerable.Range(firstColumn, grid.Columns.Count-firstColumn).Where(c=>grid.Columns[c].Visibility==Visibility.Visible).ToArray();
 
         using var parser = new TextFieldParser(new StringReader(text))
         {
@@ -369,7 +372,7 @@ public partial class MainWindow
         while (!parser.EndOfData)
         {
             if (parser.ReadFields() is not { } cells) continue;
-            if (firstColumn + cells.Length > ModelRules.Columns.Length)
+            if (cells.Length > pasteColumns.Length)
                 throw new InvalidDataException("粘贴内容超出参数列。");
             input.Add(cells);
         }
@@ -388,7 +391,7 @@ public partial class MainWindow
             for (int i = 0; i < input.Count; i++)
                 for (int j = 0; j < input[i].Length; j++)
                 {
-                    string name = ModelRules.Columns[firstColumn + j];
+                    string name = ModelRules.Columns[pasteColumns[j]];
                     string value = input[i][j].Trim();
                     object cell = value;
                     if (ModelRules.Flags.Contains(name))
@@ -599,7 +602,8 @@ public partial class MainWindow
         grid.SelectedCells.Clear();
         for(int row=top;row<=bottom;row++)
             for(int column=left;column<=right;column++)
-                grid.SelectedCells.Add(new DataGridCellInfo(grid.Items[row],grid.Columns[column]));
+                if (grid.Columns[column].Visibility == Visibility.Visible)
+                    grid.SelectedCells.Add(new DataGridCellInfo(grid.Items[row],grid.Columns[column]));
         grid.CurrentCell=new DataGridCellInfo(grid.Items[targetRow],grid.Columns[targetColumn]);
         grid.Focus();GetVisibleCell(new CellPosition(targetRow,targetColumn))?.Focus();
     }
@@ -616,6 +620,8 @@ public partial class MainWindow
 
         int fillTop=Math.Min(top,targetRow),fillBottom=Math.Max(bottom,targetRow);
         int fillLeft=Math.Min(left,targetColumn),fillRight=Math.Max(right,targetColumn);
+        if (Enumerable.Range(fillLeft,fillRight-fillLeft+1).Any(c=>grid.Columns[c].Visibility!=Visibility.Visible))
+            throw new InvalidOperationException("不能跨隐藏的尺寸列填充，请分段操作。");
         var sourceValues=new Dictionary<CellPosition,object>();
         for(int row=top;row<=bottom;row++)
             for(int column=left;column<=right;column++)
