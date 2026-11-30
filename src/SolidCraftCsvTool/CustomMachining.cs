@@ -50,17 +50,12 @@ public sealed record CustomMachining(double?[]? RollerDistances = null, FaceCut[
     internal IEnumerable<string> DrawingNotes()
     {
         static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
-        const string format = "0.###";
-        if (HasCustomDistances)
-        {
-            yield return "辊孔尺寸链（左端距 / 相邻中心距 / 右端距，＊为默认）";
-            foreach (var segment in RollerDistances!.Select((value, i) =>
-                $"{i + 1}={value?.ToString(format, CultureInfo.InvariantCulture) ?? "＊"}").Chunk(8))
-                yield return string.Join("   ", segment);
-        }
         foreach (var entry in Cuts ?? [])
         {
             var p = entry.Profile;
+            // A through step or bevel is fully defined by its on-view dimensions.
+            // Keep notes for blind machining and complex contours.
+            if (p.Depth is null && p.Kind is CutKind.Step or CutKind.Bevel) continue;
             double[] dimensions = p.Kind switch
             {
                 CutKind.Step => [p.A, p.B],
