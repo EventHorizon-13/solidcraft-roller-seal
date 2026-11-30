@@ -205,12 +205,14 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
         string path = Path.Combine(work, file);
         await client.ExecuteAsync("file.export_view_dxf", new { camera, hidden = "dashed", tolerance = 0.005, path });
         var result = DxfProjectionReader.Read(path, view);
-        if (view is "front" or "top" &&
+        if (view is "front" or "top" or "left" &&
             camera.TryGetProperty("target", out var target) && target.GetArrayLength() == 3)
         {
             // Orthographic DXF coordinates are relative to the camera's target.
             // Front uses model X/Z and top uses model X/Y.
-            result = result with { ModelOrigin = new(-target[0].GetDouble(), -target[view == "front" ? 2 : 1].GetDouble()) };
+            result = result with { ModelOrigin = view == "left"
+                ? new(target[1].GetDouble(), -target[2].GetDouble())
+                : new(-target[0].GetDouble(), -target[view == "front" ? 2 : 1].GetDouble()) };
         }
         return result;
     }
