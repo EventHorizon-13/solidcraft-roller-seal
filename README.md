@@ -2,11 +2,19 @@
 
 面向标准辊密封零件的参数化建模与工程出图工具。通过参数表或 CSV 批量管理尺寸，自动调用随包提供的 SolidCraft CLI，生成三维模型和加工图文件。
 
-**版本：2.5.2**
+**版本：2.5.3**
 
 **支持平台：** Windows 10/11（x64、ARM64 桌面版）；Linux（amd64、ARM64 命令行版）。目前没有 macOS 桌面版。
 
 [下载最新正式版](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/latest) · [查看所有版本](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases) · [查看构建与 UI 测试](https://github.com/EventHorizon-13/solidcraft-roller-seal/actions)
+
+## 2.5.3 更新日志
+
+- 优化主界面与非标加工窗口布局，统一切口表样式。
+- 复选框单击切换；未启用斜边、子头或母槽时隐藏相应尺寸列。
+- 孔距链、孔径链移入主参数表，列宽随内容调整；改善横向滚动条对齐。
+- 切口类型和起切面直接下拉编辑；旋转、镜像使用按钮，预览显示 a/b/c/d 尺寸示意。
+- 加工图新增开孔定位尺寸链及异形切口尺寸标注。
 
 ## 2.5.2 更新日志
 
@@ -222,7 +230,7 @@
 本地构建桌面项目需要 .NET 10 SDK：
 
 ```powershell
-dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.5.2
+dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.5.3
 ```
 
 第三方组件及许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。项目主页：[GitHub](https://github.com/EventHorizon-13/solidcraft-roller-seal)。
