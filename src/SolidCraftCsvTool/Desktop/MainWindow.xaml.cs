@@ -82,16 +82,17 @@ public partial class MainWindow : Window
                 display.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch));
                 display.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center));
                 display.Setters.Add(new Setter(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis));
+                display.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding($"[{name}]")));
                 var edit=new Style(typeof(TextBox));
                 edit.Setters.Add(new Setter(TextBox.TextAlignmentProperty,TextAlignment.Center));
                 edit.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty,VerticalAlignment.Center));
                 column=new DataGridTextColumn{Binding=binding,ElementStyle=display,EditingElementStyle=edit};
             }
-            column.Header=name.Replace("半圆","半孔");column.MinWidth=64;column.Width=new DataGridLength(1,DataGridLengthUnitType.Star);column.CanUserSort=false;
-            if (name == CustomMachining.Column) column.MinWidth = 112;
+            column.Header=name.Replace("半圆","半孔");column.MinWidth=64;column.Width=new DataGridLength(name == "编号" ? 96 : 80);column.CanUserSort=false;column.CanUserResize=true;
+            if (name == CustomMachining.Column) { column.MinWidth = 112; column.Width = new DataGridLength(112); }
             if (name is "孔距" or "孔径")
             {
-                column.Width = new DataGridLength(64);
+                column.Width = new DataGridLength(120);
                 var tooltip = name == "孔距"
                     ? "标准孔距如 120；尺寸链如 60,120*4,60（左端距、中心距、右端距）。* 代表标准默认值 120 的对应段。"
                     : "标准孔径如 90；逐孔孔径如 90*2,85,90*2。";
@@ -152,21 +153,6 @@ public partial class MainWindow : Window
         Show(AnyFlag("左斜边") || AnyFlag("右斜边"), "斜边Y", "斜边Z");
         Show(AnyFlag("子头"), "子头宽", "子头突出");
         Show(AnyFlag("母槽"), "母槽宽", "母槽深");
-        foreach (string name in new[] { "孔径", "孔距" })
-        {
-            var column = grid.Columns[Array.IndexOf(ModelRules.Columns, name)];
-            double width = 64;
-            foreach (DataRow row in table.Rows)
-            {
-                if (row.RowState == DataRowState.Deleted) continue;
-                var value = Convert.ToString(row[name], CultureInfo.InvariantCulture) ?? "";
-                var measured = new FormattedText(value, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                    new Typeface(grid.FontFamily, grid.FontStyle, grid.FontWeight, grid.FontStretch), grid.FontSize,
-                    Brushes.Black, VisualTreeHelper.GetDpi(grid).PixelsPerDip);
-                width = Math.Max(width, Math.Ceiling(measured.WidthIncludingTrailingWhitespace) + 24);
-            }
-            column.Width = new DataGridLength(width);
-        }
         ScheduleFillHandleUpdate();
     }
 
@@ -619,6 +605,7 @@ public partial class MainWindow : Window
     internal void VerifyInlineParameterUi()
     {
         var saved = CaptureTableSnapshot();
+        var widths = grid.Columns.Select(c => c.Width).ToArray();
         try
         {
             table.Rows.Clear();
@@ -634,6 +621,9 @@ public partial class MainWindow : Window
             UpdateOptionalColumns();
             if (grid.Columns[14].Visibility != Visibility.Visible || Convert.ToString(table.Rows[0]["子头宽"]) != "35")
                 throw new InvalidOperationException("重新打开特征未恢复尺寸列或数据。");
+            // A user-resized column must remain unchanged when editing or toggling features.
+            grid.Columns[3].Width = new DataGridLength(176);
+            var expectedWidths = grid.Columns.Select(c => c.Width).ToArray();
             table.Rows[0]["孔距"] = "60,120*4,60";
             table.Rows[0]["孔径"] = "90*2,85,90*2";
             UpdateOptionalColumns();
@@ -642,17 +632,24 @@ public partial class MainWindow : Window
             var plan = new MachiningPlan(prepared);
             if (plan.RollerCenters.Length != 5 || plan.RollerDiameters[2] != 85 || plan.Length != 600)
                 throw new InvalidOperationException("主表辊孔尺寸链未正确传递到加工模型。");
-            double expanded = grid.Columns[3].Width.Value;
+            if (!grid.Columns.Select(c=>c.Width).SequenceEqual(expectedWidths))
+                throw new InvalidOperationException("输入尺寸链后列宽发生变化。");
             table.Rows[0]["孔距"] = "120";
+            table.Rows[0]["左斜边"] = true;
             UpdateOptionalColumns();
-            if (grid.Columns[3].Width.Value >= expanded)
-                throw new InvalidOperationException("孔距列宽未随内容缩小。");
+            if (!grid.Columns.Select(c=>c.Width).SequenceEqual(expectedWidths))
+                throw new InvalidOperationException("修改参数或切换特征后列宽发生变化。");
             table.Rows.Clear();
             AddRow(normalized);
             if (!Convert.ToString(table.Rows[0]["孔距"])!.Contains(",") || !Convert.ToString(table.Rows[0]["孔径"])!.Contains(","))
                 throw new InvalidOperationException("旧格式 CSV 尺寸链未迁移至主表。");
         }
-        finally { RestoreTableSnapshot(saved); UpdateOptionalColumns(); InitializeUndoRedo(); }
+        finally
+        {
+            RestoreTableSnapshot(saved);
+            for (int i=0; i<widths.Length; i++) grid.Columns[i].Width = widths[i];
+            UpdateOptionalColumns(); InitializeUndoRedo();
+        }
     }
 
     internal void VerifyUi()
