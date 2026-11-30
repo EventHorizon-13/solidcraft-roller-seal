@@ -1125,16 +1125,17 @@ internal static partial class MachiningDxf
     static double SignedAngle(Point2 a, Point2 b, Point2 center) => Math.Atan2((a.X - center.X) * (b.Y - center.Y) - (a.Y - center.Y) * (b.X - center.X), (a.X - center.X) * (b.X - center.X) + (a.Y - center.Y) * (b.Y - center.Y)) * 180 / Math.PI;
     static double Angle(Point2 center, Point2 p) { double degrees = Math.Atan2(p.Y - center.Y, p.X - center.X) * 180 / Math.PI; return degrees < 0 ? degrees + 360 : degrees; }
 
-    static void Horizontal(Writer w, double x1, double x2, double featureY, double dimY, string label)
+    static void Horizontal(Writer w, double x1, double x2, double featureY, double dimY, string label, double? secondY=null)
     {
-        if (x2 < x1) (x1, x2) = (x2, x1);
+        double y1=featureY,y2=secondY??featureY;
+        if (x2 < x1) { (x1, x2) = (x2, x1); (y1,y2)=(y2,y1); }
         if (x2 - x1 < 0.05) return;
-        double direction = Math.Sign(dimY - featureY);
+        double direction1 = Math.Sign(dimY - y1), direction2=Math.Sign(dimY-y2);
         Point2 text = new((x1 + x2) / 2, dimY + w.DimensionTextHeight / 2 + w.TextGap);
-        w.LinearDimension(new(x1, featureY), new(x2, featureY), new(x2, dimY), text, 0, () =>
+        w.LinearDimension(new(x1, y1), new(x2, y2), new(x2, dimY), text, 0, () =>
         {
-            w.Line(new(x1, featureY + direction*w.ExtensionGap), new(x1, dimY + direction*w.ExtensionBeyond), "DIM");
-            w.Line(new(x2, featureY + direction*w.ExtensionGap), new(x2, dimY + direction*w.ExtensionBeyond), "DIM");
+            w.Line(new(x1, y1 + direction1*w.ExtensionGap), new(x1, dimY + direction1*w.ExtensionBeyond), "DIM");
+            w.Line(new(x2, y2 + direction2*w.ExtensionGap), new(x2, dimY + direction2*w.ExtensionBeyond), "DIM");
             w.Line(new(x1, dimY), new(x2, dimY), "DIM");
             double size = Math.Min(w.ArrowSize, (x2 - x1) / 3);
             Arrow(w, new(x1, dimY), new(x2, dimY), size); Arrow(w, new(x2, dimY), new(x1, dimY), size);

@@ -37,6 +37,7 @@ internal static partial class MachiningDxf
         {
             frontArcs=DrawView(writer,front);
             DrawFrontAnnotations(writer,front,frontArcs,page.Plan?.UsesExplicitRollerMarks == true);
+            DrawExplicitRollerDimensions(writer,front,page.Plan);
             DrawDrillMarks(writer,front,page.Plan,MachiningFace.Front);
             DrawMachiningDimensions(writer,front,page.Plan,MachiningFace.Front);
         });
@@ -69,6 +70,43 @@ internal static partial class MachiningDxf
         return result;
     }
 
+    static void DrawExplicitRollerDimensions(Writer w, Map view, MachiningPlan? plan)
+    {
+        if (plan?.UsesExplicitRollerMarks != true || view.Projection.ModelOrigin is not { } origin) return;
+        var centers = plan.RollerCenters.Select((x,i) => view.At(origin.X+x,origin.Y+plan.RollerOffsets[i])).ToArray();
+        // Use the actual model datum and centers, including centers outside the body.
+        var points = new[] { view.At(origin.X,origin.Y) }.Concat(centers)
+            .Append(view.At(origin.X+plan.Length,origin.Y)).ToArray();
+        int lane=0;
+        for(int i=1;i<points.Length;i++)
+        {
+            var a=points[i-1]; var b=points[i];
+            if(Math.Abs(b.X-a.X)<.05) continue; // A half-hole has zero end distance.
+            // An outside center reverses the end interval. Put it on its own row.
+            double y=Math.Max(view.Max.Y,centers.Max(c=>c.Y))+w.DimensionRow*(b.X<a.X?2:1);
+            if(Math.Abs(b.X-a.X)<w.DimensionTextHeight*2) y+=w.DimensionRow*(++lane%2);
+            Horizontal(w,a.X,b.X,a.Y,y,w.FormatDimension(Math.Abs(b.X-a.X)),b.Y);
+        }
+        // For a common diameter, one complete bore is sufficient. For mixed
+        // diameters mark every bore so repeated sizes cannot become ambiguous.
+        bool uniform=plan.RollerDiameters.All(d=>Math.Abs(d-plan.RollerDiameters[0])<.001);
+        var indices=Enumerable.Range(0,centers.Length);
+        if(uniform) indices=indices.OrderByDescending(i=>centers[i].X-plan.RollerDiameters[i]/2>=view.Min.X-.05 &&
+            centers[i].X+plan.RollerDiameters[i]/2<=view.Max.X+.05).Take(1);
+        foreach(int i in indices)
+        {
+            var center=centers[i]; double radius=plan.RollerDiameters[i]/2;
+            var label=new Point2(center.X+radius*.4,center.Y-radius*.3);
+            w.DiameterDimension(center,radius,label);
+        }
+        for(int i=0;i<centers.Length;i++)
+        {
+            var center=centers[i]; double radius=plan.RollerDiameters[i]/2;
+            if(Math.Abs(plan.RollerOffsets[i])>.05)
+                Vertical(w,center.X,center.X-radius*.65,view.At(origin.X,origin.Y).Y,center.Y,w.FormatDimension(Math.Abs(plan.RollerOffsets[i])));
+        }
+    }
+
     static void DrawMachiningDimensions(Writer writer, Map view, MachiningPlan? plan, MachiningFace face)
     {
         if (plan == null || view.Projection.ModelOrigin is not { } origin) return;
@@ -77,7 +115,10 @@ internal static partial class MachiningDxf
         double baseY = origin.Y + (face == MachiningFace.Top ? -plan.Width / 2 : -plan.Height);
         Point2 Project(Point2 p) => view.At(baseX+p.X, baseY+p.Y);
         var datum = Project(new(0,0));
-        var drills = DrillMarks(plan, face).Select(m => m.Point.Center).ToArray();
+        var marks = DrillMarks(plan, face).ToArray();
+        var drills = marks.Select(m => m.Point.Center).ToArray();
+        bool complex = NeedsDrillNotes(plan, face);
+        double drillRow = face==MachiningFace.Front && Math.Abs(view.Width-plan.Length)>.05 ? 3 : 2;
         // Chain dimensions along the two datum axes locate every drilled center.
         // Repeated coordinates share a dimension rather than duplicating labels.
         var xs = drills.Select(p => p.X).Append(0).Distinct().OrderBy(x => x).ToArray();
@@ -86,13 +127,22 @@ internal static partial class MachiningDxf
         {
             double x1=datum.X+xs[i-1], x2=datum.X+xs[i];
             double y=drills.First(p=>p.X==xs[i]).Y+datum.Y;
-            Horizontal(writer,x1,x2,y,view.Min.Y-writer.DimensionRow*3,writer.FormatDimension(xs[i]-xs[i-1]));
+            double previousY=xs[i-1]==0 ? datum.Y : drills.First(p=>p.X==xs[i-1]).Y+datum.Y;
+            Horizontal(writer,x1,x2,previousY,view.Min.Y-writer.DimensionRow*drillRow,writer.FormatDimension(xs[i]-xs[i-1]),y);
         }
         for (int i=1;i<ys.Length;i++)
         {
             double y1=datum.Y+ys[i-1], y2=datum.Y+ys[i];
             double x=drills.First(p=>p.Y==ys[i]).X+datum.X;
-            Vertical(writer,x,view.Min.X-writer.DimensionRow*3,y1,y2,writer.FormatDimension(ys[i]-ys[i-1]));
+            Vertical(writer,x,view.Min.X-writer.DimensionRow*2,y1,y2,writer.FormatDimension(ys[i]-ys[i-1]));
+        }
+        // Add true diameter dimensions to the actual drilled holes, not only their IDs.
+        foreach (var mark in complex ? Array.Empty<(string Id,HoleArray Hole,DrillPoint Point)>() : marks)
+        {
+            var center=Project(mark.Point.Center);
+            double radius=mark.Point.Diameter/2;
+            var label=new Point2(center.X+radius+writer.DimensionTextHeight*2,center.Y+writer.DimensionTextHeight*1.1);
+            writer.DiameterDimension(center,radius,label);
         }
         // Exact profile parameters, after mirror/rotation, not inferred from tessellated edges.
         int lane=0;
@@ -119,14 +169,25 @@ internal static partial class MachiningDxf
         }
     }
 
+    static bool NeedsRollerNotes(MachiningPlan plan) => plan.UsesExplicitRollerMarks &&
+        (plan.RollerOffsets.Any(v=>Math.Abs(v)>.001) || plan.Distances[0]<0 || plan.Distances[^1]<0);
+
+    static bool NeedsDrillNotes(MachiningPlan plan, MachiningFace face)
+    {
+        var marks=DrillMarks(plan,face).ToArray();
+        return marks.Any(m=>m.Hole.Kind!=HoleKind.Through) ||
+            marks.Select(m=>m.Point.Center.Y).Distinct().Count()>1;
+    }
+
     static void DrawDrillMarks(Writer writer, Map view, MachiningPlan? plan, MachiningFace face)
     {
         if (plan == null || view.Projection.ModelOrigin is not { } origin) return;
         double bottom = face == MachiningFace.Front ? -plan.Height : -plan.Width / 2;
         var lanes = new List<double>();
-        var locations = DrillMarks(plan, face).Select(mark => (mark.Id, mark.Point.Center,
+        bool showDrillIds = NeedsDrillNotes(plan,face);
+        var locations = DrillMarks(plan, face).Where(_=>showDrillIds).Select(mark => (mark.Id, mark.Point.Center,
             Radius: (mark.Hole.Kind == HoleKind.Through ? mark.Point.Diameter : mark.Hole.PocketSize) / 2));
-        if (face == MachiningFace.Front && plan.UsesExplicitRollerMarks)
+        if (face == MachiningFace.Front && NeedsRollerNotes(plan))
             locations = locations.Concat(plan.RollerCenters.Select((x, i) =>
                 ($"R{i + 1}", new Point2(x, plan.Height + plan.RollerOffsets[i]), plan.RollerDiameters[i] / 2)));
         foreach (var (id, point, radius) in locations.OrderBy(mark => mark.Center.X))
@@ -160,12 +221,12 @@ internal static partial class MachiningDxf
     {
         if (plan == null) yield break;
         static string N(double value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-        if (plan.UsesExplicitRollerMarks)
+        if (NeedsRollerNotes(plan))
         {
             yield return "辊孔（mm，左距以基体左端为零，圆心偏移以上表面为零，向上为正）";
             yield return $"辊孔端距  左 {N(plan.Distances[0])}  右 {N(plan.Distances[^1])}";
         }
-        if (plan.HasCustomRollers)
+        if (NeedsRollerNotes(plan))
             foreach (var line in plan.RollerCenters.Select((x, i) => plan.UsesExplicitRollerMarks
                 ? $"R{i + 1}  左距 {N(x)}  Ø{N(plan.RollerDiameters[i])}  偏移 {N(plan.RollerOffsets[i])}"
                 : $"孔{i + 1}  左距 {N(x)}  Ø{N(plan.RollerDiameters[i])}").Chunk(plan.UsesExplicitRollerMarks ? 2 : 3))
@@ -174,7 +235,7 @@ internal static partial class MachiningDxf
         foreach (var face in new[] { MachiningFace.Front, MachiningFace.Top })
         {
             var marks = DrillMarks(plan, face).ToArray();
-            if (marks.Length == 0) continue;
+            if (marks.Length == 0 || !NeedsDrillNotes(plan,face)) continue;
             yield return $"{CustomMachining.FaceName(face)}打孔（左距、下距从基体左下角起算，mm）";
             foreach (var line in marks.Select(mark =>
             {

@@ -84,7 +84,12 @@ internal static class CustomMachiningChecks
         var edge = ModelRules.DefaultRow("EDGE");
         edge[^1] = new CustomMachining(RollerChain: MachiningList.ReadChain("-10,140,0"),
             RollerDiameters: [84, 88], RollerOffsets: [5, -7]).Write();
-        var rows = ModelRules.Validate([custom, legacy, edge]);
+        var clean=ModelRules.DefaultRow("CLEAN");
+        clean[6]=clean[7]="0";
+        clean[^1]=new CustomMachining(RollerChain: MachiningList.ReadChain("60,130*3,0"),
+            Cuts:[new(MachiningFace.Left,new(CutKind.Step,20,50,Rotation:90))],
+            Holes:[new(MachiningFace.Front,HoleKind.Through,120,35,8,Columns:2,PitchU:260)]).Write();
+        var rows = ModelRules.Validate([custom, legacy, edge, clean]);
         var plan = new MachiningPlan(rows[0]);
         Check(plan.Length == 660 && plan.RollerCenters.SequenceEqual(new double[] { 70, 200, 320, 465, 585 }),
             "independent end and center distances");
@@ -122,7 +127,7 @@ internal static class CustomMachiningChecks
 
         var progress = new Progress<ExportProgress>(p => Console.WriteLine(p.Message));
         var pages = await Exporter.PreviewAsync(rows, Path.GetFullPath(template), 0, progress, CancellationToken.None);
-        Check(pages.Count == 3 && Math.Abs(pages[0].Front.Bounds.Width - pages[1].Front.Bounds.Width - 60) < .1,
+        Check(pages.Count == 4 && Math.Abs(pages[0].Front.Bounds.Width - pages[1].Front.Bounds.Width - 60) < .1,
             "custom length must reach CAD projections and not leak into the next row");
         var page = MachiningDxf.CreatePreview(pages[0], new() { IncludeFrame = false });
         Check(page.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("四角 R3")) &&
@@ -146,14 +151,23 @@ internal static class CustomMachiningChecks
         Check(endPage.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("辊孔端距  左 -10  右 0")) &&
               endPage.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("R1  左距 -10  Ø84  偏移 5")),
               "negative end, centered right half-hole and offset must reach the CAD drawing");
+        var cleanPage=MachiningDxf.CreatePreview(pages[3], new() { IncludeFrame=false });
+        var cleanLabels=cleanPage.Marks.OfType<PreviewLabel>().Select(l=>l.Text).ToArray();
+        Check(new[]{"60","130","Ø90","120","260","35","Ø8","50","20"}.All(cleanLabels.Contains) &&
+              cleanLabels.Count(t=>t=="130")>=3, "explicit half-hole layout must show all graphical spacing, hole and cut dimensions");
+        Check(!cleanLabels.Any(t=>t=="R1" || t=="F1" || t.Contains("辊孔端距") || t.Contains("打孔（")),
+            "simple machining must not duplicate dimensions with ID leaders and coordinate notes");
         string output = Path.Combine(work, "export");
         var drawing = new DrawingOptions { IncludeFrame = false, OverwriteOutput = true, OutputFileName = "machining.dxf" };
         await Exporter.RunAsync(new(rows, Path.GetFullPath(template), output, 0, 0, false, true,
             DateStamp: "1128", ExportCsv: true, Drawing: drawing), progress, CancellationToken.None);
-        Check(Directory.GetFiles(output, "*.step").Length == 3 && Directory.GetFiles(output, "*.solidcraft").Length == 3,
+        Check(Directory.GetFiles(output, "*.step").Length == 4 && Directory.GetFiles(output, "*.solidcraft").Length == 4,
             "both native and STEP exports");
         var exported = netDxf.DxfDocument.Load(Path.Combine(output, "machining.dxf"));
         Check(exported != null && exported.Entities.Texts.Any(x => x.Value.Contains("四角 R3")), "DXF round-trip");
+        Check(exported!.Entities.Dimensions.OfType<netDxf.Entities.DiametricDimension>().Any(d=>Math.Abs(d.Measurement-90)<.01) &&
+            exported.Entities.Dimensions.OfType<netDxf.Entities.DiametricDimension>().Any(d=>Math.Abs(d.Measurement-8)<.01),
+            "native DXF dimensions must include actual roller and drilled diameters");
         var final = CsvFiles.Read(Directory.GetFiles(output, "*.csv").Single());
         Check(ModelRules.Validate(final)[0].Machining?.Write() == settings.Write(), "generated CSV retains machining");
         Console.WriteLine("PASS: actual three-view previews, custom/standard isolation, SolidCraft, STEP, DXF and CSV exports.");
