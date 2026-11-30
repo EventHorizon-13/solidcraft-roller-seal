@@ -118,6 +118,7 @@ internal static partial class MachiningDxf
         var marks = DrillMarks(plan, face).ToArray();
         var drills = marks.Select(m => m.Point.Center).ToArray();
         bool complex = NeedsDrillNotes(plan, face);
+        double drillRow = face==MachiningFace.Front && Math.Abs(view.Width-plan.Length)>.05 ? 3 : 2;
         // Chain dimensions along the two datum axes locate every drilled center.
         // Repeated coordinates share a dimension rather than duplicating labels.
         var xs = drills.Select(p => p.X).Append(0).Distinct().OrderBy(x => x).ToArray();
@@ -127,7 +128,7 @@ internal static partial class MachiningDxf
             double x1=datum.X+xs[i-1], x2=datum.X+xs[i];
             double y=drills.First(p=>p.X==xs[i]).Y+datum.Y;
             double previousY=xs[i-1]==0 ? datum.Y : drills.First(p=>p.X==xs[i-1]).Y+datum.Y;
-            Horizontal(writer,x1,x2,previousY,view.Min.Y-writer.DimensionRow*2,writer.FormatDimension(xs[i]-xs[i-1]),y);
+            Horizontal(writer,x1,x2,previousY,view.Min.Y-writer.DimensionRow*drillRow,writer.FormatDimension(xs[i]-xs[i-1]),y);
         }
         for (int i=1;i<ys.Length;i++)
         {
@@ -183,7 +184,8 @@ internal static partial class MachiningDxf
         if (plan == null || view.Projection.ModelOrigin is not { } origin) return;
         double bottom = face == MachiningFace.Front ? -plan.Height : -plan.Width / 2;
         var lanes = new List<double>();
-        var locations = DrillMarks(plan, face).Where(_=>NeedsDrillNotes(plan,face)).Select(mark => (mark.Id, mark.Point.Center,
+        bool showDrillIds = NeedsDrillNotes(plan,face);
+        var locations = DrillMarks(plan, face).Where(_=>showDrillIds).Select(mark => (mark.Id, mark.Point.Center,
             Radius: (mark.Hole.Kind == HoleKind.Through ? mark.Point.Diameter : mark.Hole.PocketSize) / 2));
         if (face == MachiningFace.Front && NeedsRollerNotes(plan))
             locations = locations.Concat(plan.RollerCenters.Select((x, i) =>
