@@ -66,6 +66,24 @@ internal static class DesktopSmoke
                 throw new InvalidOperationException($"浅色模式列头背景过暗：{header.Content} background={background}");
         }
     }
+    static void VerifyGridRows(MainWindow window)
+    {
+        var grid = (DataGrid)window.FindName("grid");
+        var rows = All(grid).OfType<DataGridRow>().Where(row => row.IsVisible).ToArray();
+        if (rows.Length < 2) throw new InvalidOperationException("未找到足够的可见参数行。");
+        foreach (var row in rows)
+        {
+            var cell = All(row).OfType<DataGridCell>().FirstOrDefault(cell => cell.IsVisible && cell.Content is TextBlock);
+            if (cell?.Content is not TextBlock text || text.Foreground is not SolidColorBrush foreground)
+                throw new InvalidOperationException("参数行缺少可读文字。");
+            Color background = Background(text);
+            double a = Luminance(Composite(foreground.Color, background, foreground.Opacity));
+            double b = Luminance(background);
+            if ((Math.Max(a, b) + .05) / (Math.Min(a, b) + .05) < 4.5)
+                throw new InvalidOperationException($"第 {row.GetIndex()+1} 行文字与底色对比不足。");
+        }
+    }
+
     static void VerifySelectedRow(MainWindow window,AppearanceMode mode)
     {
         var cells=All(window).OfType<DataGridCell>().Where(c=>c.IsVisible&&c.IsSelected).ToArray();
@@ -153,12 +171,13 @@ internal static class DesktopSmoke
     }
     static void Capture(Window window,string path)
     {
-        var dpi = VisualTreeHelper.GetDpi(window);
+        var client = (FrameworkElement)window.Content;
+        var dpi = VisualTreeHelper.GetDpi(client);
         var image = new RenderTargetBitmap(
-            Math.Max(1, (int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX)),
-            Math.Max(1, (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY)),
+            Math.Max(1, (int)Math.Ceiling(client.ActualWidth * dpi.DpiScaleX)),
+            Math.Max(1, (int)Math.Ceiling(client.ActualHeight * dpi.DpiScaleY)),
             dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-        image.Render(window);
+        image.Render(client);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
@@ -210,13 +229,18 @@ internal static class DesktopSmoke
         }
         editor.Close();
 
-        PreviewMark[] marks =
-        [
-            new PreviewPath([new(0, 0), new(180, 0), new(180, 60), new(0, 60)], true, "VISIBLE"),
-            new PreviewArc(new(90, 30), 12, 0, 360, "VISIBLE"),
-            new PreviewLabel("主视图  Ø24", new(90, -16), 8, 0, "TEXT")
-        ];
-        var preview = new DrawingPreviewWindow(window, [new("测试零件", new(0, -22, 180, 60), marks)]);
+        IReadOnlyList<DrawingPreview> previews = [new("示例零件", new(0, -22, 180, 60),
+            [new PreviewPath([new(0, 0), new(180, 0), new(180, 60), new(0, 60)], true, "VISIBLE"),
+             new PreviewArc(new(90, 30), 12, 0, 360, "VISIBLE")])];
+        string? engine = Environment.GetEnvironmentVariable("ROLLER_UI_PREVIEW_ENGINE");
+        if (screenshot != null && File.Exists(engine))
+        {
+            string template = Path.Combine(AppContext.BaseDirectory, "模板", "标准辊密封.solidcraft");
+            ControlClient.HeadlessExecutable = engine;
+            var pages = await Exporter.PreviewAsync([row], template, 0, new Progress<ExportProgress>(), CancellationToken.None);
+            previews = pages.Select(p => MachiningDxf.CreatePreview(p, new() { IncludeFrame = false })).ToArray();
+        }
+        var preview = new DrawingPreviewWindow(window, previews);
         preview.Show();
         await Settle(preview);
         if (screenshot != null)
@@ -268,7 +292,7 @@ internal static class DesktopSmoke
         window.VerifyInlineParameterUi();
         foreach(var mode in new[]{AppearanceMode.Automatic,AppearanceMode.Dark,AppearanceMode.Light})
         {
-            DesktopApp.SetAppearance(mode);await Settle(window);window.VerifyUi();VerifyContrast(window);VerifyGridHeaders(window,mode);
+            DesktopApp.SetAppearance(mode);await Settle(window);window.VerifyUi();VerifyContrast(window);VerifyGridHeaders(window,mode);VerifyGridRows(window);
             window.VerifyMachiningButtonLayout();await Settle(window);
             window.SelectSmokeRow();await Settle(window);VerifySelectedRow(window,mode);await VerifyCellEditingAppearance(window);window.ClearSmokeSelection();
         }
@@ -288,6 +312,8 @@ internal static class DesktopSmoke
         await Settle(window);
         if(Arg("--screenshot") is string normal)
         {
+            ((TextBlock)window.FindName("status")).Text = "准备就绪";
+            await Settle(window);
             Capture(window,normal);
             window.SelectSmokeRow();await Settle(window);
             VerifySelectedRow(window,AppearanceMode.Light);

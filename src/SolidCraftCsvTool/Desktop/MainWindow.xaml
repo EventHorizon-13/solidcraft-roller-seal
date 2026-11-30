@@ -5,7 +5,7 @@
  Background="{DynamicResource DesktopBackgroundBrush}" Foreground="{DynamicResource DesktopTextBrush}"
  WindowStartupLocation="CenterScreen" FontFamily="{StaticResource DesktopFont}" FontSize="14"
  UseLayoutRounding="True" Icon="/Assets/AppIcon.png">
- <Grid>
+ <Grid Background="{DynamicResource DesktopBackgroundBrush}">
   <Grid.RowDefinitions>
    <RowDefinition Height="Auto"/>
    <RowDefinition Height="*" MinHeight="110"/>
@@ -55,6 +55,7 @@
   <DataGrid x:Name="grid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
    HeadersVisibility="All" RowHeaderWidth="37" FrozenColumnCount="1" CanUserReorderColumns="False" AlternationCount="2" SelectionMode="Extended" SelectionUnit="CellOrRowHeader" RowHeight="32" ColumnHeaderHeight="34" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
    Background="{DynamicResource DesktopSurfaceBrush}" Foreground="{DynamicResource DesktopTextBrush}" BorderThickness="0"
+   RowBackground="{DynamicResource DesktopSurfaceBrush}" AlternatingRowBackground="{DynamicResource DesktopRowAlternateBrush}"
    AutomationProperties.Name="辊密封参数表" GridLinesVisibility="Horizontal" EnableRowVirtualization="True" EnableColumnVirtualization="True">
    <DataGrid.RowStyle>
     <Style TargetType="{x:Type DataGridRow}">
@@ -149,21 +150,20 @@
 
   <Border Grid.Row="3" Padding="16,3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DesktopBorderBrush}"
    Background="{DynamicResource DesktopHeaderBrush}">
-   <DockPanel>
-    <ProgressBar x:Name="progressBar" DockPanel.Dock="Right" Height="4" Width="106" Margin="10,0,0,0"
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <TextBlock x:Name="status" Text="准备就绪" MinHeight="28" Style="{StaticResource WorkspaceHint}"
+     TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+    <ToggleButton x:Name="logToggle" Content="任务日志" Grid.Column="1" Padding="8,3" Margin="8,0,0,0"
+     VerticalAlignment="Center" ToolTip="显示或收起任务日志" Checked="ToggleLog" Unchecked="ToggleLog"/>
+    <ProgressBar x:Name="progressBar" Grid.Column="2" Height="4" Width="106" Margin="10,0,0,0"
      VerticalAlignment="Center" AutomationProperties.Name="任务进度"/>
-    <ToggleButton x:Name="logToggle" Content="任务日志" DockPanel.Dock="Right" Padding="8,3" Margin="8,0,0,0"
-     ToolTip="显示或收起任务日志" Checked="ToggleLog" Unchecked="ToggleLog"/>
-    <Grid>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <TextBlock x:Name="status" Text="准备就绪" MinHeight="28" Style="{StaticResource WorkspaceHint}"
-      TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-     <TextBox x:Name="log" Grid.Row="1" Visibility="Collapsed" Height="104" IsReadOnly="True"
-      FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="12" Padding="8" Margin="0,0,0,4"
-      TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
-      AutomationProperties.Name="任务日志"/>
-    </Grid>
-   </DockPanel>
+    <TextBox x:Name="log" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" Height="104" IsReadOnly="True"
+     FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="12" Padding="8" Margin="0,4,0,4"
+     TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+     AutomationProperties.Name="任务日志"/>
+   </Grid>
   </Border>
  </Grid>
 </Window>

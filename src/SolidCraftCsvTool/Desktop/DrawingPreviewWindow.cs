@@ -28,6 +28,7 @@ internal sealed class DrawingPreviewWindow : Window
         DesktopChrome.Apply(this);
         ShowInTaskbar = false;
         var layout = new DockPanel();
+        layout.SetResourceReference(Panel.BackgroundProperty, "DesktopBackgroundBrush");
         var toolbar = new DockPanel { Margin = new(16, 8, 16, 8) };
         DockPanel.SetDock(toolbar, Dock.Top);
         layout.Children.Add(toolbar);

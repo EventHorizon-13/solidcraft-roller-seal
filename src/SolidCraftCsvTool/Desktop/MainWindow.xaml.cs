@@ -69,12 +69,7 @@ public partial class MainWindow : Window
             }
             else if(flag)
             {
-                // Make the checkbox itself hit-testable in display mode so one click toggles it.
-                var checkStyle=new Style(typeof(CheckBox));
-                checkStyle.Setters.Add(new Setter(UIElement.IsHitTestVisibleProperty,true));
-                checkStyle.Setters.Add(new Setter(UIElement.FocusableProperty,false));
-                checkStyle.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center));
-                checkStyle.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center));
+                var checkStyle = (Style)FindResource("DesktopGridFlag");
                 column=new DataGridCheckBoxColumn{Binding=binding,ElementStyle=checkStyle,EditingElementStyle=checkStyle};
             }
             else
@@ -374,6 +369,7 @@ public partial class MainWindow : Window
 
     void ToggleLog(object sender, RoutedEventArgs e)
     {
+        if (log == null) return;
         log.Visibility = logToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (log.IsVisible) log.ScrollToEnd();
     }

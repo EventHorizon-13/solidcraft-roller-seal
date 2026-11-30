@@ -32,6 +32,8 @@ public partial class DesktopApp : Application
             selectedAppearance==AppearanceMode.Automatic && SystemUsesDarkApps();
         SetBrush("DesktopBackgroundBrush", "#F3F3F3", "#111318", SystemColors.WindowBrush);
         SetBrush("DesktopSurfaceBrush", "#FFFFFF", "#1A1D23", SystemColors.WindowBrush);
+        SetBrush("DesktopRowAlternateBrush", "#F8FAFC", "#20242B", SystemColors.WindowBrush);
+        SetBrush("DesktopGridCheckMarkBrush", "#FFFFFF", "#111318", SystemColors.HighlightTextBrush);
         SetBrush("DesktopHeaderBrush", "#F8F8F8", "#1D2027", SystemColors.WindowBrush);
         SetBrush("DesktopTextBrush", "#202124", "#E5E7EB", SystemColors.WindowTextBrush);
         SetBrush("DesktopSecondaryBrush", "#565C66", "#ADB5C2", SystemColors.WindowTextBrush);
@@ -42,7 +44,7 @@ public partial class DesktopApp : Application
         SetBrush("GridSelectionBackgroundBrush", "#DDEBFA", "#394759", SystemColors.HighlightBrush);
         SetBrush("GridSelectionForegroundBrush", "#18283D", "#F4F7FC", SystemColors.HighlightTextBrush);
         SetBrush("GridSelectionBorderBrush", "#9CB7D4", "#62758B", SystemColors.HighlightTextBrush);
-        SetBrush("GridCurrentCellBorderBrush", "#0067C0", "#8DD6FF", SystemColors.HotTrackBrush);
+        SetBrush("GridCurrentCellBorderBrush", "#0067C0", "#8DD6FF", SystemColors.HighlightBrush);
         SetBrush("GridCellBorderBrush", "#D1D8E0", "#4B5159", SystemColors.WindowTextBrush);
         SetBrush("GridActionBackgroundBrush", "#FFFFFF", "#242830", SystemColors.ControlBrush);
         SetBrush("GridActionForegroundBrush", "#333333", "#E5E7EB", SystemColors.ControlTextBrush);

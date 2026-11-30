@@ -69,6 +69,7 @@ internal static class DesktopChrome
     public static DockPanel Dialog(UIElement body, UIElement actions, UIElement? header = null)
     {
         var root = new DockPanel();
+        root.SetResourceReference(Panel.BackgroundProperty, "DesktopBackgroundBrush");
         if (header != null)
         {
             DockPanel.SetDock(header, Dock.Top);

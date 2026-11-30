@@ -7,6 +7,8 @@
   <FontFamily x:Key="DesktopIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
   <SolidColorBrush x:Key="DesktopBackgroundBrush" Color="#F3F3F3"/>
   <SolidColorBrush x:Key="DesktopSurfaceBrush" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="DesktopRowAlternateBrush" Color="#F8FAFC"/>
+  <SolidColorBrush x:Key="DesktopGridCheckMarkBrush" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="DesktopHeaderBrush" Color="#F8F8F8"/>
   <SolidColorBrush x:Key="DesktopTextBrush" Color="#202124"/>
   <SolidColorBrush x:Key="DesktopSecondaryBrush" Color="#565C66"/>
@@ -29,6 +31,36 @@
    <Setter Property="BorderBrush" Value="{DynamicResource DesktopBorderBrush}"/>
    <Setter Property="Background" Value="{DynamicResource DesktopSurfaceBrush}"/>
    <Setter Property="CornerRadius" Value="4"/>
+  </Style>
+  <Style x:Key="DesktopGridFlag" TargetType="CheckBox">
+   <Setter Property="HorizontalAlignment" Value="Center"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="IsHitTestVisible" Value="True"/>
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="CheckBox">
+      <Border x:Name="Frame" Width="16" Height="16" CornerRadius="3" BorderThickness="1"
+       BorderBrush="{DynamicResource DesktopSecondaryBrush}" Background="Transparent" SnapsToDevicePixels="True">
+       <Path x:Name="Mark" Data="M 3,7 L 6,10 L 12,4" Stroke="{DynamicResource DesktopGridCheckMarkBrush}"
+        StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource GridCurrentCellBorderBrush}"/>
+       </Trigger>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="Frame" Property="Background" Value="{DynamicResource GridCurrentCellBorderBrush}"/>
+        <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource GridCurrentCellBorderBrush}"/>
+        <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+       </Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="Frame" Property="Opacity" Value="0.5"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
   </Style>
   <!-- Updated by DesktopApp.SetAppearance; DynamicResource keeps selection colors in sync. -->
   <SolidColorBrush x:Key="GridSelectionBackgroundBrush" Color="#DDEBFA"/>
