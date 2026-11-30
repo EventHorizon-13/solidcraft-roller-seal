@@ -264,7 +264,13 @@ public partial class MainWindow : Window
                 values[3] = MachiningList.Display(plan.Distances.Select(x => (double?)x));
                 custom = custom with { RollerChain = null, RollerDistances = null };
             }
-            catch (InvalidDataException) { /* Retain invalid legacy data for correction. */ }
+            catch (InvalidDataException)
+            {
+                // Surface invalid imported chains for correction rather than hiding them in JSON.
+                var segments = custom.RollerChain ?? custom.RollerDistances!;
+                values[3] = MachiningList.Display(segments);
+                custom = custom with { RollerChain = null, RollerDistances = null };
+            }
         }
         if (custom.RollerDiameters is { Length: > 0 } diameters)
         {
@@ -439,7 +445,7 @@ public partial class MainWindow : Window
     void SetRunning(bool running)
     {
         Metadata.IsEnabled=!running;Tools.IsEnabled=!running;Info.IsEnabled=!running;Choices.IsEnabled=!running;grid.IsReadOnly=running;
-        run.IsEnabled=!running;runDxf.IsEnabled=!running;preview.IsEnabled=!running;stop.IsEnabled=running;ScheduleFillHandleUpdate();
+        run.IsEnabled=!running;runDxf.IsEnabled=!running;stepDrawing.IsEnabled=!running;preview.IsEnabled=!running;stop.IsEnabled=running;ScheduleFillHandleUpdate();
     }
     static string DescribeException(Exception ex)
     {
@@ -608,6 +614,45 @@ public partial class MainWindow : Window
             item.Row[CustomMachining.Column] = saved;
             FindVisualChild<ScrollViewer>(grid, _ => true)?.ScrollToHorizontalOffset(0);
         }
+    }
+
+    internal void VerifyInlineParameterUi()
+    {
+        var saved = CaptureTableSnapshot();
+        try
+        {
+            table.Rows.Clear();
+            AddRow(ModelRules.DefaultRow());
+            table.Rows[0]["子头"] = false;
+            table.Rows[0]["母槽"] = false;
+            UpdateOptionalColumns();
+            foreach (string name in new[] { "斜边Y", "斜边Z", "子头宽", "子头突出", "母槽宽", "母槽深" })
+                if (grid.Columns[Array.IndexOf(ModelRules.Columns, name)].Visibility != Visibility.Collapsed)
+                    throw new InvalidOperationException("关闭特征后尺寸列仍可见：" + name);
+            table.Rows[0]["子头宽"] = "35";
+            table.Rows[0]["子头"] = true;
+            UpdateOptionalColumns();
+            if (grid.Columns[14].Visibility != Visibility.Visible || Convert.ToString(table.Rows[0]["子头宽"]) != "35")
+                throw new InvalidOperationException("重新打开特征未恢复尺寸列或数据。");
+            table.Rows[0]["孔距"] = "60,120*4,60";
+            table.Rows[0]["孔径"] = "90*2,85,90*2";
+            UpdateOptionalColumns();
+            var normalized = GetRows()[0];
+            var prepared = ModelRules.Validate([normalized])[0];
+            var plan = new MachiningPlan(prepared);
+            if (plan.RollerCenters.Length != 5 || plan.RollerDiameters[2] != 85 || plan.Length != 600)
+                throw new InvalidOperationException("主表辊孔尺寸链未正确传递到加工模型。");
+            double expanded = grid.Columns[3].Width.Value;
+            table.Rows[0]["孔距"] = "120";
+            UpdateOptionalColumns();
+            if (grid.Columns[3].Width.Value >= expanded)
+                throw new InvalidOperationException("孔距列宽未随内容缩小。");
+            table.Rows.Clear();
+            AddRow(normalized);
+            if (!Convert.ToString(table.Rows[0]["孔距"])!.Contains(",") || !Convert.ToString(table.Rows[0]["孔径"])!.Contains(","))
+                throw new InvalidOperationException("旧格式 CSV 尺寸链未迁移至主表。");
+        }
+        finally { RestoreTableSnapshot(saved); UpdateOptionalColumns(); InitializeUndoRedo(); }
     }
 
     internal void VerifyUi()
