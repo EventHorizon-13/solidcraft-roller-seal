@@ -48,7 +48,13 @@ public partial class MainWindow : Window
                 var button = new FrameworkElementFactory(typeof(Button));
                 button.SetBinding(ContentControl.ContentProperty, new Binding($"[{name}]") { Converter = new MachiningButtonLabel() });
                 button.SetBinding(UIElement.IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = Tools });
-                button.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 3, 4, 3));
+                button.SetValue(FrameworkElement.MarginProperty, new Thickness(3, 1, 3, 1));
+                button.SetValue(FrameworkElement.MinHeightProperty, 0d);
+                button.SetValue(Control.PaddingProperty, new Thickness(8, 1, 8, 1));
+                button.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+                button.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+                button.SetValue(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center);
+                button.SetValue(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center);
                 button.SetResourceReference(Control.BackgroundProperty, "GridActionBackgroundBrush");
                 button.SetResourceReference(Control.ForegroundProperty, "GridActionForegroundBrush");
                 button.SetResourceReference(Control.BorderBrushProperty, "GridCellBorderBrush");
@@ -82,7 +88,7 @@ public partial class MainWindow : Window
                 column=new DataGridTextColumn{Binding=binding,ElementStyle=display,EditingElementStyle=edit};
             }
             column.Header=name.Replace("半圆","半孔");column.MinWidth=64;column.Width=new DataGridLength(1,DataGridLengthUnitType.Star);column.CanUserSort=false;
-            if (name == CustomMachining.Column) column.MinWidth = 100;
+            if (name == CustomMachining.Column) column.MinWidth = 112;
             grid.Columns.Add(column);
         }
         var headerStyle=new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader));
@@ -424,6 +430,36 @@ public partial class MainWindow : Window
         if(File.Exists(csv)){table.Rows.Clear();foreach(var row in CsvFiles.Read(csv))AddRow(row);}
         InitializeUndoRedo();
     }
+    internal void VerifyMachiningButtonLayout()
+    {
+        var column = (DataGridTemplateColumn)grid.Columns[^1];
+        var item = (DataRowView)grid.Items[0];
+        string saved = (string)item.Row[CustomMachining.Column];
+        try
+        {
+            foreach (string value in new[] { "", new CustomMachining(RollerDiameters: [90]).Write() })
+            {
+                item.Row[CustomMachining.Column] = value;
+                grid.ScrollIntoView(item, column);
+                grid.UpdateLayout();
+                var content = column.GetCellContent(item) ?? throw new InvalidOperationException("非标加工单元格未显示。");
+                var button = content as Button ?? FindVisualChild<Button>(content, _ => true);
+                if (button == null) throw new InvalidOperationException("非标加工编辑按钮未显示。");
+                var label = FindVisualChild<TextBlock>(button, text => Equals(text.Text, button.Content));
+                if (label == null || label.ActualHeight <= 0 || label.ActualWidth <= 0)
+                    throw new InvalidOperationException("非标加工按钮缺少可见文字。");
+                Rect bounds = label.TransformToAncestor(button).TransformBounds(new Rect(label.RenderSize));
+                if (!new Rect(button.RenderSize).Contains(bounds) || button.ActualHeight > grid.RowHeight)
+                    throw new InvalidOperationException("非标加工编辑按钮文字被裁切。");
+            }
+        }
+        finally
+        {
+            item.Row[CustomMachining.Column] = saved;
+            FindVisualChild<ScrollViewer>(grid, _ => true)?.ScrollToHorizontalOffset(0);
+        }
+    }
+
     internal void VerifyUi()
     {
         if(grid.Columns.Count!=ModelRules.Columns.Length||table.Rows.Count<1)throw new InvalidOperationException("参数表初始化失败。");

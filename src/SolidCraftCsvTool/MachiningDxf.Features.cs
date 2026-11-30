@@ -69,7 +69,7 @@ internal static partial class MachiningDxf
         Horizontal(w,map.Dx+groove.OuterX,map.Dx+groove.InnerX,shoulder,shoulder-inset,w.FormatDimension(Math.Abs(groove.InnerX-groove.OuterX)));
     }
 
-    static void DrawPlanGrooves(Writer w,Map map,IReadOnlyList<ArcPath> frontArcs)
+    static void DrawPlanGrooves(Writer w,Map map,IReadOnlyList<ArcPath> frontArcs,double[]? explicitBoreEdges=null)
     {
         EndGroove? left=FindGroove(map,true),right=FindGroove(map,false);
         var b=map.Projection.Bounds;
@@ -110,7 +110,8 @@ internal static partial class MachiningDxf
             // Keep analytic tangents after alignment. A nearby projected joint
             // or clipping edge is not the bore tangent, especially at half holes.
             .Where(x=>x>=bodyMin-.05&&x<=bodyMax+.05).ToArray();
-        var marks=(boreEdges.Length>0 ? boreEdges : AxisMarks(map.Projection,true))
+        // Explicit cuts can have a chord smaller than the diameter, or be entirely below the top.
+        var marks=(explicitBoreEdges ?? (boreEdges.Length>0 ? boreEdges : AxisMarks(map.Projection,true)))
             .Where(x=>x>=bodyMin-.05&&x<=bodyMax+.05&&
                 (left==null||Math.Abs(x-left.InnerX)>.05||Math.Abs(x-bodyMin)<.05||Math.Abs(x-bodyMax)<.05)&&
                 (right==null||Math.Abs(x-right.InnerX)>.05||Math.Abs(x-bodyMin)<.05||Math.Abs(x-bodyMax)<.05)).ToArray();

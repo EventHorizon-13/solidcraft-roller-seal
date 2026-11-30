@@ -2,14 +2,14 @@ namespace SolidCraftCsvTool;
 
 internal static partial class MachiningDxf
 {
-    static void DrawFrontAnnotations(Writer w, Map front, IReadOnlyList<ArcPath> arcs)
+    static void DrawFrontAnnotations(Writer w, Map front, IReadOnlyList<ArcPath> arcs, bool explicitRollerMarks = false)
     {
         // Dimension only supported geometry. Circle tessellation vertices are never
         // treated as step edges, and hidden fragments cannot introduce extra marks.
         double[] centers = arcs.Where(a => a.Layer == "VISIBLE" && a.SweepDegrees >= 15 &&
                 (Math.Abs(a.Center.Y - front.Max.Y) < 0.08 || Math.Abs(a.Center.Y - front.Min.Y) < 0.08))
             .Select(a => a.Center.X - front.Dx).ToArray();
-        if (centers.Length > 0)
+        if (!explicitRollerMarks && centers.Length > 0)
         {
             var bounds = front.Projection.Bounds;
             // Projected tongue roots are full-height edges. Keep their datum in
@@ -28,15 +28,15 @@ internal static partial class MachiningDxf
 
         DrawLowerDimensions(w, front);
         Vertical(w, front.Min.X, front.Min.X - w.DimensionRow, front.Min.Y, front.Max.Y, w.FormatDimension(front.Height));
-        DrawHoleDiameters(w, front, arcs);
+        if (!explicitRollerMarks) DrawHoleDiameters(w, front, arcs);
 
     }
 
-    static void DrawPlanAnnotations(Writer w,Map top,IReadOnlyList<ArcPath> frontArcs)
+    static void DrawPlanAnnotations(Writer w,Map top,IReadOnlyList<ArcPath> frontArcs,double[]? boreEdges=null)
     {
         bool previous=w.SuppressPlanTongueDetail;
         w.SuppressPlanTongueDetail=true;
-        try{DrawPlanGrooves(w,top,frontArcs);}finally{w.SuppressPlanTongueDetail=previous;}
+        try{DrawPlanGrooves(w,top,frontArcs,boreEdges);}finally{w.SuppressPlanTongueDetail=previous;}
     }
     static void DrawEndAnnotations(Writer w,Map end)=>DrawEndSizeAndBevel(w,end);
 

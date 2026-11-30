@@ -36,13 +36,14 @@ internal static partial class MachiningDxf
         var frontScene=writer.Record(() =>
         {
             frontArcs=DrawView(writer,front);
-            DrawFrontAnnotations(writer,front,frontArcs);
+            DrawFrontAnnotations(writer,front,frontArcs,page.Plan?.UsesExplicitRollerMarks == true);
             DrawDrillMarks(writer,front,page.Plan,MachiningFace.Front);
         });
         var planScene=writer.Record(() =>
         {
             DrawView(writer,top);
-            DrawPlanAnnotations(writer,top,frontArcs.Where(a=>Math.Abs(a.Center.Y-front.Max.Y)<.08||Math.Abs(a.Center.Y-front.Min.Y)<.08).ToArray());
+            DrawPlanAnnotations(writer,top,frontArcs.Where(a=>Math.Abs(a.Center.Y-front.Max.Y)<.08||Math.Abs(a.Center.Y-front.Min.Y)<.08).ToArray(),
+                CustomPlanBoreEdges(page.Plan, top));
             DrawDrillMarks(writer,top,page.Plan,MachiningFace.Top);
         });
         var endScene=writer.Record(()=> {DrawView(writer,end);DrawEndAnnotations(writer,end);});
@@ -71,10 +72,14 @@ internal static partial class MachiningDxf
         if (plan == null || view.Projection.ModelOrigin is not { } origin) return;
         double bottom = face == MachiningFace.Front ? -plan.Height : -plan.Width / 2;
         var lanes = new List<double>();
-        foreach (var (id, hole, point) in DrillMarks(plan, face).OrderBy(mark => mark.Point.Center.X))
+        var locations = DrillMarks(plan, face).Select(mark => (mark.Id, mark.Point.Center,
+            Radius: (mark.Hole.Kind == HoleKind.Through ? mark.Point.Diameter : mark.Hole.PocketSize) / 2));
+        if (face == MachiningFace.Front && plan.UsesExplicitRollerMarks)
+            locations = locations.Concat(plan.RollerCenters.Select((x, i) =>
+                ($"R{i + 1}", new Point2(x, plan.Height + plan.RollerOffsets[i]), plan.RollerDiameters[i] / 2)));
+        foreach (var (id, point, radius) in locations.OrderBy(mark => mark.Center.X))
         {
-            var center = view.At(origin.X + point.Center.X, origin.Y + bottom + point.Center.Y);
-            double radius = (hole.Kind == HoleKind.Through ? point.Diameter : hole.PocketSize) / 2;
+            var center = view.At(origin.X + point.X, origin.Y + bottom + point.Y);
             double textHeight = writer.DimensionTextHeight;
             double labelWidth = TextWidth(id, textHeight);
             int lane = lanes.FindIndex(end => center.X - labelWidth / 2 > end + textHeight * 0.5);
@@ -103,8 +108,15 @@ internal static partial class MachiningDxf
     {
         if (plan == null) yield break;
         static string N(double value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        if (plan.UsesExplicitRollerMarks)
+        {
+            yield return "辊孔（mm，左距以基体左端为零，圆心偏移以上表面为零，向上为正）";
+            yield return $"辊孔端距  左 {N(plan.Distances[0])}  右 {N(plan.Distances[^1])}";
+        }
         if (plan.HasCustomRollers)
-            foreach (var line in plan.RollerCenters.Select((x, i) => $"孔{i + 1}  左距 {N(x)}  Ø{N(plan.RollerDiameters[i])}").Chunk(3))
+            foreach (var line in plan.RollerCenters.Select((x, i) => plan.UsesExplicitRollerMarks
+                ? $"R{i + 1}  左距 {N(x)}  Ø{N(plan.RollerDiameters[i])}  偏移 {N(plan.RollerOffsets[i])}"
+                : $"孔{i + 1}  左距 {N(x)}  Ø{N(plan.RollerDiameters[i])}").Chunk(plan.UsesExplicitRollerMarks ? 2 : 3))
                 yield return "辊孔  " + string.Join("    /    ", line);
 
         foreach (var face in new[] { MachiningFace.Front, MachiningFace.Top })
@@ -127,6 +139,23 @@ internal static partial class MachiningDxf
             }).Chunk(2))
                 yield return string.Join("    /    ", line);
         }
+    }
+
+    static double[]? CustomPlanBoreEdges(MachiningPlan? plan, Map top)
+    {
+        if (plan?.UsesExplicitRollerMarks != true || top.Projection.ModelOrigin is not { } origin) return null;
+        var edges = new List<double>();
+        for (int i = 0; i < plan.RollerCenters.Length; i++)
+        {
+            double radius = plan.RollerDiameters[i] / 2;
+            double offset = plan.RollerOffsets[i];
+            if (Math.Abs(offset) >= radius) continue;
+            double halfWidth = Math.Sqrt(radius * radius - offset * offset);
+            double x = origin.X + plan.RollerCenters[i];
+            edges.Add(x - halfWidth);
+            edges.Add(x + halfWidth);
+        }
+        return edges.ToArray();
     }
 
     internal static string DrawingName(string name,int sequence)

@@ -2,6 +2,51 @@ using SolidCraftCsvTool;
 
 internal static class CustomMachiningChecks
 {
+    public static void CheckRollerChains()
+    {
+        var standard = ModelRules.Validate([ModelRules.DefaultRow()])[0];
+        var defaults = new MachiningPlan(standard);
+        if (defaults.HasCustomRollers || defaults.RollerOffsets.Any(value => value != 0) ||
+            !defaults.Distances.SequenceEqual(new double[] { 60, 120, 120, 120, 120, 60 }))
+            throw new InvalidOperationException("Blank roller fields must preserve the standard layout.");
+
+        foreach (var (input, count, length, left, right) in new (string, double, double, bool, bool)[]
+        {
+            ("60,120*2,130*3,60", 6, 750, false, false),
+            ("0,120,130,120*3,0", 5, 610, true, true),
+            ("0,120,130,120*2,60", 4.5, 550, true, false),
+            ("60,120*2,130,120,0", 4.5, 550, false, true),
+            ("-10,120*4,-8", 5, 462, false, false),
+            ("10,120,10", 2, 140, false, false),
+            ("*,120*4,*", 5, 600, false, false)
+        })
+        {
+            var plan = With(new CustomMachining(RollerChain: MachiningList.ReadChain(input)));
+            if ((plan.CountForTemplate, plan.Length, plan.LeftHalf, plan.RightHalf) != (count, length, left, right))
+                throw new InvalidOperationException($"Unexpected count or end type for {input}.");
+        }
+        var edge = With(new CustomMachining(RollerChain: MachiningList.ReadChain("-10,120*4,-8"),
+            RollerDiameters: MachiningList.Read("90×2，85，88*2", "孔径"),
+            RollerOffsets: MachiningList.Read("5,-7,0*3", "上下偏移")));
+        if (edge.RollerCenters[0] != -10 || edge.RollerCenters[^1] != edge.Length + 8 ||
+            !edge.RollerDiameters.SequenceEqual(new double[] { 90, 90, 85, 88, 88 }) ||
+            !edge.RollerOffsets.SequenceEqual(new double[] { 5, -7, 0, 0, 0 }))
+            throw new InvalidOperationException("Signed ends, repeated diameters and per-center offsets must reach the model plan.");
+        Reject(() => MachiningList.Read("120*0", "孔距"));
+        Reject(() => MachiningList.Read("120*501", "孔距"));
+        Reject(() => With(new CustomMachining(RollerChain: MachiningList.ReadChain("60,-1,60"))));
+        Reject(() => With(new CustomMachining(RollerChain: MachiningList.ReadChain("-45,120,60"))));
+        Reject(() => With(new CustomMachining(RollerChain: MachiningList.ReadChain("-40,120,60"), RollerOffsets: [30, 0])));
+        Console.WriteLine("PASS: standard defaults, repeated values, single/double half holes, signed ends and roller offsets.");
+
+        MachiningPlan With(CustomMachining machining) => new(standard with { Machining = machining });
+        static void Reject(Action action)
+        {
+            try { action(); } catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("An invalid roller list was accepted.");
+        }
+    }
+
     public static async Task RunAsync(string engine, string template, string work)
     {
         ControlClient.HeadlessExecutable = Path.GetFullPath(engine);
@@ -30,13 +75,16 @@ internal static class CustomMachiningChecks
                 new(MachiningFace.Top, HoleKind.SquareCounterbore, 260, 35, 8, 20, 6, 3, Rows: 2, PitchV: 36),
                 new(MachiningFace.Front, HoleKind.Through, 0, 18, 0, Horizontal: [65, 150, 130], Diameters: [8, 10, 8])
             ],
-            RollerDiameters: [90, 86, 92, 88, 90]);
+            RollerDiameters: [90, 86, 92, 88, 90], RollerOffsets: [4, -7, 0, 0, 0]);
         var custom = ModelRules.DefaultRow("CUSTOM");
         custom[10] = "1";
         custom[^1] = settings.Write();
         var standard = ModelRules.DefaultRow("STANDARD");
         var legacy = standard[..^1];
-        var rows = ModelRules.Validate([custom, legacy]);
+        var edge = ModelRules.DefaultRow("EDGE");
+        edge[^1] = new CustomMachining(RollerChain: MachiningList.ReadChain("-10,140,0"),
+            RollerDiameters: [84, 88], RollerOffsets: [5, -7]).Write();
+        var rows = ModelRules.Validate([custom, legacy, edge]);
         var plan = new MachiningPlan(rows[0]);
         Check(plan.Length == 660 && plan.RollerCenters.SequenceEqual(new double[] { 70, 200, 320, 465, 585 }),
             "independent end and center distances");
@@ -74,16 +122,16 @@ internal static class CustomMachiningChecks
 
         var progress = new Progress<ExportProgress>(p => Console.WriteLine(p.Message));
         var pages = await Exporter.PreviewAsync(rows, Path.GetFullPath(template), 0, progress, CancellationToken.None);
-        Check(pages.Count == 2 && Math.Abs(pages[0].Front.Bounds.Width - pages[1].Front.Bounds.Width - 60) < .1,
+        Check(pages.Count == 3 && Math.Abs(pages[0].Front.Bounds.Width - pages[1].Front.Bounds.Width - 60) < .1,
             "custom length must reach CAD projections and not leak into the next row");
         var page = MachiningDxf.CreatePreview(pages[0], new() { IncludeFrame = false });
         Check(page.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("四角 R3")) &&
             page.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("左距 215  下距 18  Ø10")) &&
-            page.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("左距 200  Ø86")),
+            page.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("左距 200  Ø86  偏移 -7")),
             "preview contains hole and array annotations");
         var paths = page.Marks.OfType<PreviewPath>().Where(p => p.Layer == "DIM" && p.Points.Count == 2).ToArray();
         var arcs = page.Marks.OfType<PreviewArc>().Where(a => a.Layer == "VISIBLE").ToArray();
-        foreach (string id in new[] { "F6", "T1" })
+        foreach (string id in new[] { "F6", "T1", "R2" })
         {
             var label = page.Marks.OfType<PreviewLabel>().Single(p => p.Text == id);
             var leader = paths.Single(p => Math.Abs(p.Points[1].X - label.Position.X) < 1e-6 &&
@@ -94,11 +142,15 @@ internal static class CustomMachiningChecks
             Check(match.Length > 0, $"{id} leader at {tip} must point to the actual projected hole. Visible arcs: " +
                 string.Join(", ", arcs.Select(a => $"{a.Center} r={a.Radius:g3}")));
         }
+        var endPage = MachiningDxf.CreatePreview(pages[2], new() { IncludeFrame = false });
+        Check(endPage.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("辊孔端距  左 -10  右 0")) &&
+              endPage.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("R1  左距 -10  Ø84  偏移 5")),
+              "negative end, centered right half-hole and offset must reach the CAD drawing");
         string output = Path.Combine(work, "export");
         var drawing = new DrawingOptions { IncludeFrame = false, OverwriteOutput = true, OutputFileName = "machining.dxf" };
         await Exporter.RunAsync(new(rows, Path.GetFullPath(template), output, 0, 0, false, true,
             DateStamp: "1128", ExportCsv: true, Drawing: drawing), progress, CancellationToken.None);
-        Check(Directory.GetFiles(output, "*.step").Length == 2 && Directory.GetFiles(output, "*.solidcraft").Length == 2,
+        Check(Directory.GetFiles(output, "*.step").Length == 3 && Directory.GetFiles(output, "*.solidcraft").Length == 3,
             "both native and STEP exports");
         var exported = netDxf.DxfDocument.Load(Path.Combine(output, "machining.dxf"));
         Check(exported != null && exported.Entities.Texts.Any(x => x.Value.Contains("四角 R3")), "DXF round-trip");

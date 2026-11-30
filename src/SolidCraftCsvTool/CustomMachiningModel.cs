@@ -11,6 +11,12 @@ internal static class CustomMachiningModel
         await client.ExecuteAsync("timeline.suppress", new { feature = "下半件整孔阵列", suppressed = true });
         await client.ExecuteAsync("timeline.suppress", new { feature = "下半件整孔种子", suppressed = true });
         changes["基体长度"] = Format(plan.Length);
+        if (plan.DefinesRollerLayout)
+        {
+            changes["孔数"] = Format(plan.CountForTemplate);
+            changes["左半孔开关"] = plan.LeftHalf ? "1" : "0";
+            changes["右半孔开关"] = plan.RightHalf ? "1" : "0";
+        }
     }
 
     public static async Task ApplyAsync(ControlClient client, MachiningPlan plan, CancellationToken token)
@@ -22,7 +28,7 @@ internal static class CustomMachiningModel
                 token.ThrowIfCancellationRequested();
                 await client.ExecuteAsync("solid.cylinder", new
                 {
-                    @base = new object[] { Format(plan.RollerCenters[i]), "-密封宽度/2-1", 0 },
+                    @base = new object[] { Format(plan.RollerCenters[i]), "-密封宽度/2-1", Format(plan.RollerOffsets[i]) },
                     axis = new[] { 0, 1, 0 },
                     radius = Format(plan.RollerDiameters[i] / 2),
                     height = "密封宽度+2",

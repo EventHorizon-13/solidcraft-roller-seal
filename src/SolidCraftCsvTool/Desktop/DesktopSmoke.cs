@@ -210,6 +210,7 @@ internal static class DesktopSmoke
         foreach(var mode in new[]{AppearanceMode.Automatic,AppearanceMode.Dark,AppearanceMode.Light})
         {
             DesktopApp.SetAppearance(mode);await Settle(window);window.VerifyUi();VerifyContrast(window);VerifyGridHeaders(window,mode);
+            window.VerifyMachiningButtonLayout();await Settle(window);
             window.SelectSmokeRow();await Settle(window);VerifySelectedRow(window,mode);window.ClearSmokeSelection();
         }
         DesktopApp.SetAppearance(AppearanceMode.Light);await Settle(window);

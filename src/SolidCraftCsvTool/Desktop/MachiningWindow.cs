@@ -81,7 +81,8 @@ internal sealed class MachiningWindow : Window
     readonly TabControl tabs = new();
     readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, Margin = new(0, 8, 0, 0) };
     readonly TextBox rollerChain = new();
-    readonly TextBox rollerEnd = new();
+    readonly TextBox rollerOffsets = new();
+    double?[]? legacyRollerDistances;
     readonly TextBox rollerDiameters = new();
     readonly Dictionary<MachiningFace, Schematic> previews = [];
     readonly Schematic rollerPreview = new();
@@ -139,21 +140,18 @@ internal sealed class MachiningWindow : Window
         var pane = new StackPanel();
         pane.Children.Add(PreviewPanel(rollerPreview));
         pane.Children.Add(Hint(rollerSummary));
-        var segments = current.RollerDistances;
-        if (segments is { Length: > 0 })
-        {
-            rollerChain.Text = string.Join(", ", segments.Take(segments.Length - 1).Select(d => d is double v ? F(v) : "*"));
-            rollerEnd.Text = segments[^1] is double right ? F(right) : "";
-            if (segments.Length != standard.Distances.Length)
-                message.Text = "当前辊孔数已变化，请按新孔数调整水平参数。";
-        }
+        legacyRollerDistances = current.RollerChain == null && current.HasCustomDistances ? current.RollerDistances : null;
+        var segments = current.RollerChain ?? legacyRollerDistances;
+        if (segments is { Length: > 0 }) rollerChain.Text = MachiningList.Display(segments);
         if (current.RollerDiameters is { } diameters) rollerDiameters.Text = Join(diameters);
-        pane.Children.Add(Field("水平位置 / 间距（mm）", rollerChain));
-        pane.Children.Add(Hint($"须对应主表的 {standard.RollerCenters.Length} 个辊孔。第一项填左端至首孔中心，其余填相邻孔中心距。可用 * 取标准值。全空沿用标准值。"));
-        pane.Children.Add(Field("尾孔至右端（mm）", rollerEnd));
+        if (current.RollerOffsets is { } offsets) rollerOffsets.Text = Join(offsets);
+        pane.Children.Add(Field("辊孔孔距链（mm）", rollerChain));
+        pane.Children.Add(Hint("按左端距、各相邻孔中心距、右端距填写。例：60,120*2,130*3,60。两端 0 表示圆心在端面，负数表示圆心在端面外。单独填 * 可沿用该段标准值。"));
         pane.Children.Add(Field("辊孔直径（mm）", rollerDiameters));
-        pane.Children.Add(Hint("直径可填一个共用值，或为每个辊孔各填一个。留空沿用主表孔径。半孔所在端的端距为 0。"));
-        foreach (var input in new[] { rollerChain, rollerEnd, rollerDiameters })
+        pane.Children.Add(Hint("可填一个共用直径，或按孔逐项填写，例如 90*2,85,90*3。留空用主表孔径。"));
+        pane.Children.Add(Field("圆心上下偏移（mm）", rollerOffsets));
+        pane.Children.Add(Hint("以基体上表面为 0，向上为正，向下为负。可填一个共用值或逐孔填写，例如 0*2,-5,0*3。留空为 0。"));
+        foreach (var input in new[] { rollerChain, rollerDiameters, rollerOffsets })
             input.TextChanged += (_, _) => QueuePreview();
         tabs.Items.Add(new TabItem { Header = "非标辊孔", Content = Scroll(pane) });
     }
@@ -245,9 +243,9 @@ internal sealed class MachiningWindow : Window
             var kind = new ComboBox { ItemsSource = CustomMachining.HoleNames, SelectedItem = selected.Kind };
             form.Children.Add(Field("孔型", kind));
             AddInput("水平位置 / 间距（mm）", selected.Horizontal, v => selected.Horizontal = v);
-            form.Children.Add(Hint("留空按辊孔中点排布。填写 65,150,130 表示首孔离左端 65，后两段中心距为 150、130。"));
+            form.Children.Add(Hint("留空按辊孔中点排布。65,150,130 表示首孔离左端 65，后两段中心距为 150、130。可用 150*3 重复间距。"));
             AddInput("通孔直径（mm）", selected.Diameters, v => selected.Diameters = v);
-            form.Children.Add(Hint("填写 8,10,8 对应三个孔径。只填一个值时，各孔用同一直径。每一竖排沿用该顺序。"));
+            form.Children.Add(Hint("填写 8,10,8 对应三个孔径。8*3 表示连续三个 Ø8。只填一个值时，各孔用同一直径。每一竖排沿用该顺序。"));
             AddInput("首排离下边（mm）", selected.Bottom, v => selected.Bottom = v);
             AddInput("竖排行数", selected.Rows, v => selected.Rows = v);
             var pitch = AddInput("竖排中心距（mm）", selected.VerticalPitch, v => selected.VerticalPitch = v);
@@ -383,16 +381,19 @@ internal sealed class MachiningWindow : Window
         public double FaceWidth { get; set; } = 1;
         public double FaceHeight { get; set; } = 1;
         public MachiningFace Face { get; set; }
-        public (double X, double Radius)[] Rollers { get; set; } = [];
+        public (double X, double Offset, double Radius)[] Rollers { get; set; } = [];
         public List<Point2[]> Cuts { get; } = [];
         public List<(HoleArray Hole, DrillPoint Point)> Holes { get; } = [];
 
         protected override void OnRender(DrawingContext context)
         {
             if (ActualWidth <= 52 || ActualHeight <= 42) return;
-            double scale = Math.Min((ActualWidth - 52) / FaceWidth, (ActualHeight - 42) / FaceHeight);
-            double x = (ActualWidth - FaceWidth * scale) / 2;
-            double y = (ActualHeight + FaceHeight * scale) / 2;
+            double left = Face == MachiningFace.Left ? 0 : Math.Min(0, Rollers.FirstOrDefault().X);
+            double right = Face == MachiningFace.Left ? FaceWidth : Math.Max(FaceWidth, Rollers.LastOrDefault().X);
+            double top = Face == MachiningFace.Front ? FaceHeight + Math.Max(0, Rollers.Select(hole => hole.Offset).DefaultIfEmpty().Max()) : FaceHeight;
+            double scale = Math.Min((ActualWidth - 52) / (right - left), (ActualHeight - 42) / top);
+            double x = (ActualWidth - (right + left) * scale) / 2;
+            double y = (ActualHeight + top * scale) / 2;
             Point Local(double left, double bottom) => new(x + left * scale, y - bottom * scale);
             Brush Resource(string key) => (Brush)FindResource(key);
             var neutral = new Pen(Resource("TabUnselectedForegroundBrush"), 1);
@@ -401,12 +402,15 @@ internal sealed class MachiningWindow : Window
             var box = new Rect(Local(0, FaceHeight), Local(FaceWidth, 0));
             context.DrawRectangle(null, neutral, box);
             context.PushClip(new RectangleGeometry(box));
-            foreach (var (center, radius) in Rollers)
+            foreach (var (center, offset, radius) in Rollers)
             {
                 if (Face == MachiningFace.Front)
-                    context.DrawEllipse(fill, neutral, Local(center, FaceHeight), radius * scale, radius * scale);
-                else if (Face == MachiningFace.Top)
-                    context.DrawRectangle(fill, neutral, new Rect(Local(center - radius, FaceHeight), Local(center + radius, 0)));
+                    context.DrawEllipse(fill, neutral, Local(center, FaceHeight + offset), radius * scale, radius * scale);
+                else if (Face == MachiningFace.Top && Math.Abs(offset) < radius)
+                {
+                    double halfWidth = Math.Sqrt(radius * radius - offset * offset);
+                    context.DrawRectangle(fill, neutral, new Rect(Local(center - halfWidth, FaceHeight), Local(center + halfWidth, 0)));
+                }
             }
             foreach (var points in Cuts)
             {
@@ -431,24 +435,24 @@ internal sealed class MachiningWindow : Window
                 context.DrawLine(accent, new(center.X, center.Y - 2), new(center.X, center.Y + 2));
             }
             context.Pop();
+            if (Face == MachiningFace.Front)
+                foreach (var (center, offset, _) in Rollers)
+                {
+                    Point mark = Local(center, FaceHeight + offset);
+                    context.DrawLine(neutral, new(mark.X - 3, mark.Y), new(mark.X + 3, mark.Y));
+                    context.DrawLine(neutral, new(mark.X, mark.Y - 3), new(mark.X, mark.Y + 3));
+                }
         }
     }
 
     CustomMachining ReadRollers()
     {
-        double?[]? segments = null;
-        if (!string.IsNullOrWhiteSpace(rollerChain.Text) || !string.IsNullOrWhiteSpace(rollerEnd.Text))
-        {
-            int count = standard.RollerCenters.Length;
-            var chain = string.IsNullOrWhiteSpace(rollerChain.Text) ? new double?[count] :
-                Parts(rollerChain.Text).Select(p => p is "*" or "＊" ? (double?)null : Number(p, "辊孔水平位置 / 间距")).ToArray();
-            if (chain.Length != count)
-                throw new InvalidDataException($"辊孔水平参数须填 {count} 项。");
-            double? end = string.IsNullOrWhiteSpace(rollerEnd.Text) ? null : Number(rollerEnd.Text, "尾孔至右端");
-            segments = [.. chain, end];
-        }
+        double?[]? chain = string.IsNullOrWhiteSpace(rollerChain.Text) ? null : MachiningList.ReadChain(rollerChain.Text);
         double[]? diameters = string.IsNullOrWhiteSpace(rollerDiameters.Text) ? null : Numbers(rollerDiameters.Text, "辊孔直径");
-        return new CustomMachining(segments, RollerDiameters: diameters);
+        double[]? offsets = string.IsNullOrWhiteSpace(rollerOffsets.Text) ? null : Numbers(rollerOffsets.Text, "辊孔圆心上下偏移");
+        bool unchangedLegacy = chain != null && legacyRollerDistances != null && chain.SequenceEqual(legacyRollerDistances);
+        return new CustomMachining(RollerDistances: unchangedLegacy ? legacyRollerDistances : null,
+            RollerDiameters: diameters, RollerChain: unchangedLegacy ? null : chain, RollerOffsets: offsets);
     }
 
     MachiningPlan ReadRollerPlanOrStandard()
@@ -479,9 +483,9 @@ internal sealed class MachiningWindow : Window
             rollerError = ex.Message;
         }
         rollerSummary.Text = rollerError == null
-            ? $"基体长度 {Display(plan.Length)} mm    尾孔至右端 {Display(plan.Distances[^1])} mm"
+            ? $"基体长度 {Display(plan.Length)} mm    辊孔数 {Display(plan.CountForTemplate)}    左端距 {Display(plan.Distances[0])} mm    右端距 {Display(plan.Distances[^1])} mm"
             : $"辊孔参数待修正，示意图显示标准基体。{rollerError}";
-        var rollers = plan.RollerCenters.Zip(plan.RollerDiameters, (x, d) => (x, d / 2)).ToArray();
+        var rollers = plan.RollerCenters.Select((x, i) => (x, plan.RollerOffsets[i], plan.RollerDiameters[i] / 2)).ToArray();
         UpdateSketch(rollerPreview, MachiningFace.Front);
         foreach (var (face, preview) in previews) UpdateSketch(preview, face);
 
@@ -530,9 +534,8 @@ internal sealed class MachiningWindow : Window
         }
     }
 
-    static string[] Parts(string input) => input.Split([',', '，', '、'], StringSplitOptions.TrimEntries);
-    static double[] Numbers(string input, string label) => Parts(input).Select(p => Number(p, label)).ToArray();
-    static string Join(IEnumerable<double> values) => string.Join(", ", values.Select(F));
+    static double[] Numbers(string input, string label) => MachiningList.Read(input, label);
+    static string Join(IEnumerable<double> values) => MachiningList.Display(values.Select(value => (double?)value));
     static string Display(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 
     void Save()

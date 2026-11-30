@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using SolidCraftCsvTool;
 
+CustomMachiningChecks.CheckRollerChains();
+
 if (args.Length == 4 && args[0] == "--custom-machining")
 {
     await CustomMachiningChecks.RunAsync(args[1], args[2], args[3]);

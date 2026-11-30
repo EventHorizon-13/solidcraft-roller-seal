@@ -18,14 +18,16 @@ public sealed record HoleArray(MachiningFace Face, HoleKind Kind, double U, doub
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AutoHorizontal = false);
 
 public sealed record CustomMachining(double?[]? RollerDistances = null, FaceCut[]? Cuts = null, HoleArray[]? Holes = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? RollerDiameters = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? RollerDiameters = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double?[]? RollerChain = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? RollerOffsets = null)
 {
     public const string Column = "非标加工";
     static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     [JsonIgnore]
     public bool HasCustomDistances => RollerDistances?.Any(value => value.HasValue) == true;
     [JsonIgnore]
-    public bool IsEmpty => !HasCustomDistances && RollerDiameters is null && Cuts is not { Length: > 0 } && Holes is not { Length: > 0 };
+    public bool IsEmpty => !HasCustomDistances && RollerChain is null && RollerDiameters is null && RollerOffsets is null && Cuts is not { Length: > 0 } && Holes is not { Length: > 0 };
 
     public static CustomMachining Read(string text)
     {
@@ -75,6 +77,69 @@ public sealed record CustomMachining(double?[]? RollerDistances = null, FaceCut[
 
 }
 
+internal static class MachiningList
+{
+    public static double[] Read(string input, string label) =>
+        Expand(input, label, 500, allowDefault: false).Select(value => value!.Value).ToArray();
+
+    public static double?[] ReadChain(string input) => Expand(input, "辊孔孔距链", 501, allowDefault: true);
+
+    static double?[] Expand(string input, string label, int limit, bool allowDefault)
+    {
+        var values = new List<double?>();
+        foreach (string item in input.Split([',', '，', '、'], StringSplitOptions.TrimEntries))
+        {
+            string token = item.Replace('×', '*').Replace('＊', '*');
+            if (allowDefault && token == "*")
+            {
+                if (values.Count == limit) throw new InvalidDataException($"{label}最多允许 {limit} 项。");
+                values.Add(null);
+                continue;
+            }
+            var bits = token.Split('*', StringSplitOptions.TrimEntries);
+            int count = 1;
+            if (bits.Length > 2 || (bits.Length == 2 &&
+                (!int.TryParse(bits[1], NumberStyles.None, CultureInfo.InvariantCulture, out count) || count < 1)))
+                throw new InvalidDataException($"{label}中的“{item}”格式无效。请用数值*次数，例如 120*3。");
+            if (!double.TryParse(bits[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double value) || !double.IsFinite(value))
+                throw new InvalidDataException($"{label}中的“{item}”不是有效数值。");
+            if (count > limit - values.Count) throw new InvalidDataException($"{label}展开后最多允许 {limit} 项。");
+            values.AddRange(Enumerable.Repeat((double?)value, count));
+        }
+        return values.ToArray();
+    }
+
+    public static string Display(IEnumerable<double?> values)
+    {
+        var parts = new List<string>();
+        foreach (var range in values.ChunkRuns())
+        {
+            string value = range.Value?.ToString("G", CultureInfo.InvariantCulture) ?? "*";
+            if (range.Value == null)
+                parts.AddRange(Enumerable.Repeat("*", range.Count));
+            else
+                parts.Add(range.Count == 1 ? value : $"{value}*{range.Count}");
+        }
+        return string.Join(", ", parts);
+    }
+
+    static IEnumerable<(double? Value, int Count)> ChunkRuns(this IEnumerable<double?> values)
+    {
+        using var enumerator = values.GetEnumerator();
+        if (!enumerator.MoveNext()) yield break;
+        double? value = enumerator.Current;
+        int count = 1;
+        while (enumerator.MoveNext())
+        {
+            if (value == enumerator.Current) { count++; continue; }
+            yield return (value, count);
+            value = enumerator.Current;
+            count = 1;
+        }
+        yield return (value, count);
+    }
+}
+
 internal sealed record DrillPoint(Point2 Center, double Diameter);
 
 internal sealed class MachiningPlan
@@ -88,6 +153,10 @@ internal sealed class MachiningPlan
     public double[] Distances { get; }
     public double[] RollerCenters { get; }
     public double[] RollerDiameters { get; }
+    public double[] RollerOffsets { get; }
+    public double CountForTemplate => RollerCenters.Length - (LeftHalf ? .5 : 0) - (RightHalf ? .5 : 0);
+    public bool DefinesRollerLayout { get; }
+    public bool UsesExplicitRollerMarks { get; }
     public bool HasCustomRollers { get; }
     public IReadOnlyList<(FaceCut Cut, Point2[] Points)> Cuts { get; }
     public IReadOnlyList<HoleArray> Holes { get; }
@@ -99,50 +168,60 @@ internal sealed class MachiningPlan
         Height = Get("实体高度");
         Diameter = Get("辊径");
         double pitch = Get("辊距");
-        LeftHalf = Get("左半孔开关") == 1;
-        RightHalf = Get("右半孔开关") == 1;
-        double total = Math.Floor(Get("孔数")) + (LeftHalf || RightHalf ? 1 : 0);
-        if (total > 500) throw new InvalidDataException("非标加工最多支持 500 个辊孔。");
-        int count = (int)total;
         var custom = row.Machining ?? new();
-        HasCustomRollers = custom.HasCustomDistances || custom.RollerDiameters is not null;
-        RollerDiameters = ExpandDiameters(custom.RollerDiameters ?? [Diameter], count, "辊孔");
-        if (count == 0 && custom.RollerDiameters is not null)
-            throw new InvalidDataException("当前没有可设置直径的辊孔。");
-        if (custom.RollerDistances is { Length: > 0 } overrides && overrides.Length != count + 1)
-            throw new InvalidDataException($"需要 {count + 1} 段距离（左端距、相邻孔中心距、右端距）。孔数或半孔设置改变后请重新确认。");
-        Distances = Enumerable.Repeat(pitch, count + 1).ToArray();
-        Distances[0] = LeftHalf ? 0 : pitch / 2;
-        Distances[^1] = RightHalf ? 0 : pitch / 2;
-        if (custom.HasCustomDistances)
+        bool standardLeft = Get("左半孔开关") == 1;
+        bool standardRight = Get("右半孔开关") == 1;
+        DefinesRollerLayout = custom.RollerChain is not null;
+        UsesExplicitRollerMarks = DefinesRollerLayout || custom.RollerOffsets is not null;
+        HasCustomRollers = UsesExplicitRollerMarks || custom.HasCustomDistances || custom.RollerDiameters is not null;
+
+        int count;
+        if (custom.RollerChain is { } chain)
         {
-            for (int i = 0; i < Distances.Length; i++)
-            {
-                Distances[i] = custom.RollerDistances![i] ?? Distances[i];
-                bool half = i == 0 && LeftHalf || i == count && RightHalf;
-                double distance = Distances[i];
-                if (!double.IsFinite(distance) || (half ? distance != 0 : distance <= 0))
-                    throw new InvalidDataException(half ? "半孔中心必须落在端面，端距为 0。"
-                        : $"第 {i + 1} 段距离必须大于 0。");
-            }
+            if (chain.Length is < 2 or > 501)
+                throw new InvalidDataException("辊孔孔距链须包含两个端距，可设置 1 至 500 个辊孔。");
+            count = chain.Length - 1;
+            Distances = chain.Select((value, index) => value ?? (index == 0 ? (standardLeft ? 0 : pitch / 2) :
+                index == count ? (standardRight ? 0 : pitch / 2) : pitch)).ToArray();
+            LeftHalf = Distances[0] == 0;
+            RightHalf = Distances[^1] == 0;
         }
+        else
+        {
+            LeftHalf = standardLeft;
+            RightHalf = standardRight;
+            double total = Math.Floor(Get("孔数")) + (LeftHalf || RightHalf ? 1 : 0);
+            if (total > 500) throw new InvalidDataException("非标加工最多支持 500 个辊孔。");
+            count = (int)total;
+            Distances = Enumerable.Repeat(pitch, count + 1).ToArray();
+            Distances[0] = LeftHalf ? 0 : pitch / 2;
+            Distances[^1] = RightHalf ? 0 : pitch / 2;
+            if (custom.RollerDistances is { Length: > 0 } legacy && legacy.Length != count + 1)
+                throw new InvalidDataException($"需要 {count + 1} 段距离（左端距、相邻孔中心距、右端距）。孔数或半孔设置改变后请重新确认。");
+            if (custom.HasCustomDistances)
+                for (int i = 0; i < Distances.Length; i++)
+                {
+                    double distance = custom.RollerDistances![i] ?? Distances[i];
+                    bool half = i == 0 && LeftHalf || i == count && RightHalf;
+                    if (half ? distance != 0 : distance <= 0)
+                        throw new InvalidDataException(half ? "半孔中心必须落在端面，端距为 0。"
+                            : $"第 {i + 1} 段距离必须大于 0。");
+                    Distances[i] = distance;
+                }
+        }
+        if (Distances.Any(d => !double.IsFinite(d)))
+            throw new InvalidDataException("辊孔各段距离须为有限数值。");
+        if (Distances.Skip(1).Take(Math.Max(0, count - 1)).Any(d => d <= 0))
+            throw new InvalidDataException("相邻辊孔中心距必须大于 0。只有首尾端距允许填 0 或负数。");
+
         RollerCenters = new double[count];
         double x = 0;
         for (int i = 0; i < count; i++) RollerCenters[i] = x += Distances[i];
         Length = x + Distances[^1];
         if (!double.IsFinite(Length) || Length <= 0) throw new InvalidDataException("基体长度必须大于 0。");
-        if (custom.RollerDiameters is not null)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                double radius = RollerDiameters[i] / 2;
-                if (radius >= Height || (i == 0 && !LeftHalf && radius >= Distances[0]) ||
-                    (i == count - 1 && !RightHalf && radius >= Distances[^1]))
-                    throw new InvalidDataException($"第 {i + 1} 个辊孔直径超出基体边界。");
-                if (i > 0 && Distances[i] <= radius + RollerDiameters[i - 1] / 2)
-                    throw new InvalidDataException($"辊孔 {i} 和 {i + 1} 相交或相切，请核对中心距和直径。");
-            }
-        }
+        RollerDiameters = ExpandDiameters(custom.RollerDiameters ?? [Diameter], count, "辊孔");
+        RollerOffsets = ExpandPerRoller(custom.RollerOffsets ?? [0], count, "辊孔圆心上下偏移");
+        if (UsesExplicitRollerMarks || custom.RollerDiameters is not null) ValidateRollers();
 
         Cuts = (custom.Cuts ?? []).Select(cut =>
         {
@@ -163,10 +242,42 @@ internal sealed class MachiningPlan
                 string position = $"{CustomMachining.FaceName(hole.Face)} 左距 {center.X:g}、下距 {center.Y:g}";
                 if (!occupied.Add((hole.Face, center)))
                     throw new InvalidDataException($"{position} 的孔位重复。");
-                double vertical = hole.Face == MachiningFace.Front ? Height - center.Y : 0;
+                double z = hole.Face == MachiningFace.Front ? center.Y - Height : 0;
                 if (RollerCenters.Where((x, i) =>
-                    Math.Pow(x - center.X, 2) + vertical * vertical <= Math.Pow(RollerDiameters[i] / 2, 2)).Any())
+                    Math.Pow(x - center.X, 2) + Math.Pow(RollerOffsets[i] - z, 2) <= Math.Pow(RollerDiameters[i] / 2, 2)).Any())
                     throw new InvalidDataException($"{position} 的孔中心落在辊孔开口内。");
+            }
+        }
+    }
+
+    static double[] ExpandPerRoller(double[] values, int count, string label)
+    {
+        if (count == 0 && values.Length == 1 && values[0] == 0) return [];
+        if (count < 1 || (values.Length != 1 && values.Length != count) || values.Any(value => !double.IsFinite(value)))
+            throw new InvalidDataException($"{label}可填一个共用值，或依次填写 {count} 个数值。");
+        return values.Length == 1 ? Enumerable.Repeat(values[0], count).ToArray() : values;
+    }
+
+    void ValidateRollers()
+    {
+        for (int i = 0; i < RollerCenters.Length; i++)
+        {
+            double x = RollerCenters[i], z = RollerOffsets[i], radius = RollerDiameters[i] / 2;
+            double outsideX = Math.Max(0, Math.Max(-x, x - Length));
+            double above = Math.Max(0, z);
+            if (double.Hypot(outsideX, above) >= radius)
+                throw new InvalidDataException($"辊孔 {i + 1} 切不到基体，请核对端距、上下偏移和直径。");
+            if (z - radius <= -Height)
+                throw new InvalidDataException($"辊孔 {i + 1} 切到基体底面，请减少向下偏移或减小直径。");
+            double halfWidth = Math.Sqrt(radius * radius - above * above);
+            bool allowLeftOpening = i == 0 && (DefinesRollerLayout || LeftHalf);
+            bool allowRightOpening = i == RollerCenters.Length - 1 && (DefinesRollerLayout || RightHalf);
+            if ((!allowLeftOpening && x <= halfWidth) || (!allowRightOpening && Length - x <= halfWidth))
+                throw new InvalidDataException($"辊孔 {i + 1} 会切到未指定开口的端面，请核对孔径与端距。");
+            for (int j = i - 1; j >= 0; j--)
+            {
+                if (double.Hypot(x - RollerCenters[j], z - RollerOffsets[j]) <= radius + RollerDiameters[j] / 2)
+                    throw new InvalidDataException($"辊孔 {j + 1} 和 {i + 1} 相交或相切，请核对中心距、直径与偏移。");
             }
         }
     }
