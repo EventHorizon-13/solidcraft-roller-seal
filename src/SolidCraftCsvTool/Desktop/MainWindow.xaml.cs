@@ -90,7 +90,15 @@ public partial class MainWindow : Window
             column.Header=name.Replace("半圆","半孔");column.MinWidth=64;column.Width=new DataGridLength(1,DataGridLengthUnitType.Star);column.CanUserSort=false;
             if (name == CustomMachining.Column) column.MinWidth = 112;
             if (name is "孔距" or "孔径")
-                column.Width = new DataGridLength(1, DataGridLengthUnitType.Auto);
+            {
+                column.Width = new DataGridLength(64);
+                var tooltip = name == "孔距"
+                    ? "标准孔距如 120；尺寸链如 60,120*4,60（左端距、中心距、右端距）。* 代表标准默认值 120 的对应段。"
+                    : "标准孔径如 90；逐孔孔径如 90*2,85,90*2。";
+                var style = new Style(typeof(DataGridCell), grid.CellStyle);
+                style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, tooltip));
+                column.CellStyle = style;
+            }
             grid.Columns.Add(column);
         }
         var headerStyle=new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader));
@@ -144,6 +152,21 @@ public partial class MainWindow : Window
         Show(AnyFlag("左斜边") || AnyFlag("右斜边"), "斜边Y", "斜边Z");
         Show(AnyFlag("子头"), "子头宽", "子头突出");
         Show(AnyFlag("母槽"), "母槽宽", "母槽深");
+        foreach (string name in new[] { "孔径", "孔距" })
+        {
+            var column = grid.Columns[Array.IndexOf(ModelRules.Columns, name)];
+            double width = 64;
+            foreach (DataRow row in table.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                var value = Convert.ToString(row[name], CultureInfo.InvariantCulture) ?? "";
+                var measured = new FormattedText(value, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    new Typeface(grid.FontFamily, grid.FontStyle, grid.FontWeight, grid.FontStretch), grid.FontSize,
+                    Brushes.Black, VisualTreeHelper.GetDpi(grid).PixelsPerDip);
+                width = Math.Max(width, Math.Ceiling(measured.WidthIncludingTrailingWhitespace) + 24);
+            }
+            column.Width = new DataGridLength(width);
+        }
         ScheduleFillHandleUpdate();
     }
 
@@ -176,6 +199,11 @@ public partial class MainWindow : Window
         {
             Grid.SetColumn(bar, 0);
             Grid.SetColumnSpan(bar, 2);
+            if (VisualTreeHelper.GetParent(host) is Grid outer && outer.ColumnDefinitions.Count >= 3 && Grid.GetColumn(host) == 1)
+            {
+                Grid.SetColumn(host, 0);
+                Grid.SetColumnSpan(host, 2);
+            }
         }
     }
 
@@ -240,7 +268,7 @@ public partial class MainWindow : Window
         }
         if (custom.RollerDiameters is { Length: > 0 } diameters)
         {
-            values[2] = MachiningList.Display(diameters.Select(x => (double?)x));
+            values[2] = diameters.Length == 1 ? diameters[0].ToString("R", CultureInfo.InvariantCulture) + "*1" : MachiningList.Display(diameters.Select(x => (double?)x));
             custom = custom with { RollerDiameters = null };
         }
         values[^1] = custom.Write();
@@ -267,11 +295,12 @@ public partial class MainWindow : Window
         return cells;
     }
     void CommitRows(){grid.CommitEdit(DataGridEditingUnit.Cell,true);grid.CommitEdit(DataGridEditingUnit.Row,true);}
-    List<string[]> GetRows()
+    List<string[]> GetRawRows()
     {
         CommitRows();return table.Rows.Cast<DataRow>().Where(r=>r.RowState!=DataRowState.Deleted).Select(r=>ModelRules.Columns.Select(c=>
-            ModelRules.Flags.Contains(c)?(r[c] is true?"1":"0"):Convert.ToString(r[c],CultureInfo.InvariantCulture)?.Trim()??"").ToArray()).Select(NormalizeRollerCells).ToList();
+            ModelRules.Flags.Contains(c)?(r[c] is true?"1":"0"):Convert.ToString(r[c],CultureInfo.InvariantCulture)?.Trim()??"").ToArray()).ToList();
     }
+    List<string[]> GetRows() => GetRawRows().Select(NormalizeRollerCells).ToList();
     void Guard(Action action){try{CommitRows();action();}catch(Exception ex){ShowError(ex.Message);}}
     void ImportCsv(object sender,RoutedEventArgs e)=>Guard(()=>
     {
@@ -301,7 +330,7 @@ public partial class MainWindow : Window
     });
     void AddRowClick(object sender, RoutedEventArgs e) => Guard(() => RunUndoable(() =>
     {
-        var rows = GetRows();
+        var rows = GetRawRows();
         var used = rows.Select(r => r[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int sequence = rows.Count + 1;
         while (used.Contains(sequence.ToString(CultureInfo.InvariantCulture))) sequence++;
@@ -338,16 +367,20 @@ public partial class MainWindow : Window
     {
         if (data == null || table.Rows.IndexOf(data) < 0)
             throw new InvalidDataException("请先选择要编辑的辊密封。");
-        var cells = GetRows()[table.Rows.IndexOf(data)];
+        var cells = NormalizeRollerCells(GetRawRows()[table.Rows.IndexOf(data)]);
         var current = CustomMachining.Read(cells[^1]);
         cells[^1] = "";
         var prepared = ModelRules.Validate([cells])[0];
         var editor = new MachiningWindow(prepared, current, this);
         if (editor.ShowDialog() == true)
-            RunUndoable(() => data[CustomMachining.Column] = (editor.ValueOnSave with
+            RunUndoable(() =>
             {
-                RollerChain = null, RollerDistances = null, RollerDiameters = null
-            }).Write());
+                var original = CustomMachining.Read(Convert.ToString(data[CustomMachining.Column]) ?? "");
+                data[CustomMachining.Column] = (editor.ValueOnSave with
+                {
+                    RollerChain = original.RollerChain, RollerDistances = original.RollerDistances, RollerDiameters = original.RollerDiameters
+                }).Write();
+            });
     }
     void DeleteSelected(object sender,RoutedEventArgs e)=>Guard(()=>RunUndoable(()=>{foreach(var row in GetSelectedRows())table.Rows.Remove(row);}));
     void CheckRows(object sender,RoutedEventArgs e)=>Guard(()=>SetStatus($"{ModelRules.Validate(GetRows()).Count} 行参数检查通过"));
