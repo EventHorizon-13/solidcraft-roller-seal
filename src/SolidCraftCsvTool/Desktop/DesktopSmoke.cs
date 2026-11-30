@@ -207,6 +207,7 @@ internal static class DesktopSmoke
         string? Arg(string name){int i=Array.IndexOf(args,name);return i>=0&&i+1<args.Length?args[i+1]:null;}
         window.LoadSmokeRows();
         window.VerifySpreadsheetInteractions();
+        window.VerifyInlineParameterUi();
         foreach(var mode in new[]{AppearanceMode.Automatic,AppearanceMode.Dark,AppearanceMode.Light})
         {
             DesktopApp.SetAppearance(mode);await Settle(window);window.VerifyUi();VerifyContrast(window);VerifyGridHeaders(window,mode);
