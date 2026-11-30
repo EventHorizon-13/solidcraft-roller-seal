@@ -8,6 +8,17 @@ public static class OutputNames
     public static string Stamp => DateTime.Now.ToString("MMdd",CultureInfo.InvariantCulture);
     public static string DefaultBase(string? stamp=null)=>"辊密封_"+(stamp??Stamp);
     public static string DefaultCustomBase(string? stamp=null)=>DefaultBase(stamp)+"_";
+    public static string SharedBase(string? value,string? stamp=null)
+    {
+        string name=(value??"").Trim();
+        foreach(string extension in new[]{".dxf",".pdf",".step",".stp"})
+            if(name.EndsWith(extension,StringComparison.OrdinalIgnoreCase))
+            {
+                name=name[..^extension.Length];
+                break;
+            }
+        return string.IsNullOrWhiteSpace(name)?DefaultCustomBase(stamp):name;
+    }
     public static string FileName(string? value,string extension,string? stamp=null)
     {
         string name=(value??"").Trim();

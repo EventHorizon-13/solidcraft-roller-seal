@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -9,14 +10,6 @@ namespace SolidCraftCsvTool;
 
 internal sealed class MachiningWindow : Window
 {
-    sealed class DistanceRow(string label, string standard, string value, bool fixedEnd)
-    {
-        public string Label { get; } = label;
-        public string Standard { get; } = standard;
-        public string Value { get; set; } = value;
-        public bool FixedEnd { get; } = fixedEnd;
-    }
-
     public sealed class CutRow
     {
         public string Kind { get; set; } = CustomMachining.CutNames[0];
@@ -49,33 +42,36 @@ internal sealed class MachiningWindow : Window
     public sealed class HoleRow
     {
         public string Kind { get; set; } = CustomMachining.HoleNames[0];
-        public string U { get; set; } = "";
-        public string V { get; set; } = "";
-        public string Diameter { get; set; } = "";
+        public string Horizontal { get; set; } = "";
+        public string Bottom { get; set; } = "";
+        public string Diameters { get; set; } = "8";
         public string PocketSize { get; set; } = "";
         public string Depth { get; set; } = "";
         public string Radius { get; set; } = "";
-        public string Columns { get; set; } = "1";
         public string Rows { get; set; } = "1";
-        public string PitchU { get; set; } = "";
-        public string PitchV { get; set; } = "";
+        public string VerticalPitch { get; set; } = "";
 
         public HoleArray Read(MachiningFace face)
         {
             var kind = (HoleKind)Array.IndexOf(CustomMachining.HoleNames, Kind);
-            int columns = Integer(Columns, "列数"), rows = Integer(Rows, "行数");
-            return new(face, kind, Number(U, "U"), Number(V, "V"), Number(Diameter, "通孔直径"),
+            bool automatic = string.IsNullOrWhiteSpace(Horizontal);
+            int rows = Integer(Rows, "竖排行数");
+            return new(face, kind, 0, Number(Bottom, "首排离下边"), 0,
                 kind == HoleKind.Through ? 0 : Number(PocketSize, "沉孔外尺寸"),
                 kind == HoleKind.Through ? 0 : Number(Depth, "沉孔深度"),
                 kind == HoleKind.SquareCounterbore && !string.IsNullOrWhiteSpace(Radius) ? Number(Radius, "圆角半径") : 0,
-                columns, rows, columns > 1 ? Number(PitchU, "U 间距") : 0, rows > 1 ? Number(PitchV, "V 间距") : 0);
+                Rows: rows, PitchV: rows > 1 ? Number(VerticalPitch, "竖排中心距") : 0,
+                Horizontal: automatic ? null : Numbers(Horizontal, "水平位置 / 间距"),
+                Diameters: Numbers(Diameters, "通孔直径"), AutoHorizontal: automatic);
         }
 
         public static HoleRow From(HoleArray hole) => new()
         {
-            Kind = CustomMachining.HoleNames[(int)hole.Kind], U = F(hole.U), V = F(hole.V), Diameter = F(hole.Diameter),
+            Kind = CustomMachining.HoleNames[(int)hole.Kind],
+            Horizontal = hole.AutoHorizontal ? "" : Join(hole.Horizontal ?? MachiningPlan.LegacyDrillChain(hole)),
+            Bottom = F(hole.V), Diameters = Join(hole.Diameters ?? [hole.Diameter]),
             PocketSize = Value(hole.PocketSize), Depth = Value(hole.Depth), Radius = Value(hole.Radius),
-            Columns = F(hole.Columns), Rows = F(hole.Rows), PitchU = Value(hole.PitchU), PitchV = Value(hole.PitchV)
+            Rows = F(hole.Rows), VerticalPitch = Value(hole.PitchV)
         };
     }
 
@@ -84,10 +80,17 @@ internal sealed class MachiningWindow : Window
     readonly List<DataGrid> grids = [];
     readonly TabControl tabs = new();
     readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, Margin = new(0, 8, 0, 0) };
-    readonly System.Collections.ObjectModel.ObservableCollection<DistanceRow> distances = [];
+    readonly TextBox rollerChain = new();
+    readonly TextBox rollerEnd = new();
+    readonly TextBox rollerDiameters = new();
+    readonly Dictionary<MachiningFace, Schematic> previews = [];
+    readonly Schematic rollerPreview = new();
+    readonly TextBlock rollerSummary = new() { TextWrapping = TextWrapping.Wrap };
+    readonly Dictionary<MachiningFace, TextBlock> previewNotices = [];
+    readonly Dictionary<MachiningFace, TextBlock> defaultPositions = [];
+    bool updateQueued;
     readonly Dictionary<MachiningFace, System.Collections.ObjectModel.ObservableCollection<CutRow>> cuts = [];
     readonly Dictionary<MachiningFace, System.Collections.ObjectModel.ObservableCollection<HoleRow>> holes = [];
-    readonly Dictionary<MachiningFace, CutOutline> outlines = [];
 
     public CustomMachining ValueOnSave { get; private set; } = new();
 
@@ -97,10 +100,12 @@ internal sealed class MachiningWindow : Window
         standard = new(row);
         Owner = owner;
         Title = $"非标加工 · {row.Name}";
-        Width = Math.Min(1100, SystemParameters.WorkArea.Width);
-        Height = Math.Min(700, SystemParameters.WorkArea.Height);
-        MinWidth = 730;
-        MinHeight = 460;
+        MaxWidth = SystemParameters.WorkArea.Width;
+        MaxHeight = SystemParameters.WorkArea.Height;
+        MinWidth = Math.Min(610, MaxWidth);
+        MinHeight = Math.Min(420, MaxHeight);
+        Width = Math.Min(990, MaxWidth);
+        Height = Math.Min(780, MaxHeight);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         FontFamily = owner.FontFamily;
         FontSize = owner.FontSize;
@@ -119,53 +124,38 @@ internal sealed class MachiningWindow : Window
         footer.Children.Add(message);
         layout.Children.Add(tabs);
 
-        AddDistances(current.RollerDistances);
+        AddDistances(current);
         foreach (var face in Enum.GetValues<MachiningFace>())
             AddFace(face, current);
         tabs.SelectionChanged += (_, e) =>
         {
-            if (e.OriginalSource != tabs || tabs.SelectedIndex <= 0) return;
-            UpdateCutOutlines();
+            if (e.OriginalSource == tabs) RefreshPreview();
         };
+        RefreshPreview();
     }
 
-    void AddDistances(double?[]? current)
+    void AddDistances(CustomMachining current)
     {
-        var pane = new DockPanel { Margin = new(8) };
-        var hint = new TextBlock
+        var pane = new StackPanel();
+        pane.Children.Add(PreviewPanel(rollerPreview));
+        pane.Children.Add(Hint(rollerSummary));
+        var segments = current.RollerDistances;
+        if (segments is { Length: > 0 })
         {
-            Text = "按从左到右的顺序填写。留空沿用标准值。启用半孔时，对应端距为 0。",
-            Margin = new(0, 0, 0, 8)
-        };
-        DockPanel.SetDock(hint, Dock.Top);
-        pane.Children.Add(hint);
-        var grid = NewGrid(distances);
-        TextColumn(grid, "距离段", nameof(DistanceRow.Label), 150, true);
-        TextColumn(grid, "标准值 mm", nameof(DistanceRow.Standard), 120, true);
-        TextColumn(grid, "自定义 mm", nameof(DistanceRow.Value), 125);
-        pane.Children.Add(grid);
-        for (int i = 0; i < standard.Distances.Length; i++)
-        {
-            bool last = i == standard.Distances.Length - 1;
-            string label = i == 0 ? "左端至首孔中心" : last ? "尾孔中心至右端" : $"孔 {i} → 孔 {i + 1}";
-            bool fixedEnd = i == 0 && standard.LeftHalf || last && standard.RightHalf;
-            string value = current != null && i < current.Length && current[i].HasValue ? F(current[i]!.Value) : "";
-            distances.Add(new(label, F(standard.Distances[i]), fixedEnd ? "" : value, fixedEnd));
+            rollerChain.Text = string.Join(", ", segments.Take(segments.Length - 1).Select(d => d is double v ? F(v) : "*"));
+            rollerEnd.Text = segments[^1] is double right ? F(right) : "";
+            if (segments.Length != standard.Distances.Length)
+                message.Text = "当前辊孔数已变化，请按新孔数调整水平参数。";
         }
-        int savedSegments = current?.Length ?? 0;
-        if (savedSegments != 0 && savedSegments != standard.Distances.Length)
-        {
-            // The trailing entry is the right end distance, even when the number of holes changes.
-            distances[^1].Value = standard.RightHalf || current![^1] is not double right ? "" : F(right);
-            for (int i = 1; i < distances.Count - 1; i++)
-                if (i >= savedSegments - 1) distances[i].Value = "";
-            message.Text = "孔数或半孔设置已变化，请核对各段距离后保存。";
-        }
-        grid.BeginningEdit += (_, args) =>
-        {
-            if (args.Row.Item is DistanceRow { FixedEnd: true }) args.Cancel = true;
-        };
-        tabs.Items.Add(new TabItem { Header = "非标孔距", Content = pane });
+        if (current.RollerDiameters is { } diameters) rollerDiameters.Text = Join(diameters);
+        pane.Children.Add(Field("水平位置 / 间距（mm）", rollerChain));
+        pane.Children.Add(Hint($"须对应主表的 {standard.RollerCenters.Length} 个辊孔。第一项填左端至首孔中心，其余填相邻孔中心距。可用 * 取标准值。全空沿用标准值。"));
+        pane.Children.Add(Field("尾孔至右端（mm）", rollerEnd));
+        pane.Children.Add(Field("辊孔直径（mm）", rollerDiameters));
+        pane.Children.Add(Hint("直径可填一个共用值，或为每个辊孔各填一个。留空沿用主表孔径。半孔所在端的端距为 0。"));
+        foreach (var input in new[] { rollerChain, rollerEnd, rollerDiameters })
+            input.TextChanged += (_, _) => QueuePreview();
+        tabs.Items.Add(new TabItem { Header = "非标辊孔", Content = Scroll(pane) });
     }
 
     void AddFace(MachiningFace face, CustomMachining current)
@@ -178,44 +168,165 @@ internal sealed class MachiningWindow : Window
         ChoiceColumn(cutGrid, "起切面", nameof(CutRow.Start), ["本侧", "对侧"], 72);
         ChoiceColumn(cutGrid, "旋转", nameof(CutRow.Rotation), ["0", "90", "180", "270"], 68);
         cutGrid.Columns.Add(new DataGridCheckBoxColumn { Header = "镜像", Binding = new Binding(nameof(CutRow.Mirror)), Width = 60 });
-        var (width, height, thickness) = standard.Size(face);
-        var outline = outlines[face] = new CutOutline(width, height, cutRows);
+        var (_, _, thickness) = standard.Size(face);
+        var pane = new StackPanel();
+        var sketch = previews[face] = new Schematic();
+        pane.Children.Add(PreviewPanel(sketch));
+        var notice = previewNotices[face] = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        pane.Children.Add(Hint(notice));
+        if (face != MachiningFace.Left)
+        {
+            var summary = defaultPositions[face] = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            pane.Children.Add(Hint(summary));
+            pane.Children.Add(HoleEditor(face, current));
+        }
+
+        pane.Children.Add(SectionTitle("异形切"));
         var cutPanel = Section(cutGrid, "添加切口",
             () =>
             {
-                var (u, v) = (outline.FaceWidth, outline.FaceHeight);
-                var row = new CutRow { A = F(u * .15), B = F(v * .2) };
-                cutRows.Add(row);
-                cutGrid.SelectedItem = row;
-                cutGrid.ScrollIntoView(row);
+                var (width, height, _) = ReadRollerPlanOrStandard().Size(face);
+                var cut = new CutRow { A = F(width * .15), B = F(height * .2) };
+                cutRows.Add(cut);
+                cutGrid.SelectedItem = cut;
+                cutGrid.ScrollIntoView(cut);
             },
             () => { if (cutGrid.SelectedItem is CutRow cut) cutRows.Remove(cut); },
-            $"切深留空为贯通（基体厚 {thickness:g} mm）。凹槽 d 可为负，先镜像再逆时针旋转。", outline);
-        cutRows.CollectionChanged += (_, _) => outline.InvalidateVisual();
-        cutGrid.CellEditEnding += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(outline.InvalidateVisual));
-        cutGrid.CurrentCellChanged += (_, _) => outline.InvalidateVisual();
+            $"切深留空为贯通（标准基体厚 {thickness:g} mm）。凹槽 d 可为负，先镜像再逆时针旋转。");
+        cutGrid.MinHeight = 96;
+        cutGrid.MaxHeight = 190;
+        cutRows.CollectionChanged += (_, _) => QueuePreview();
+        cutGrid.CellEditEnding += (_, _) => QueuePreview();
+        cutGrid.CurrentCellChanged += (_, _) => QueuePreview();
+        pane.Children.Add(cutPanel);
+        tabs.Items.Add(new TabItem { Header = CustomMachining.FaceName(face), Content = Scroll(pane) });
+    }
 
-        var layout = new Grid { Margin = new(8) };
-        layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-        layout.Children.Add(cutPanel);
-        if (face != MachiningFace.Left)
+    FrameworkElement HoleEditor(MachiningFace face, CustomMachining current)
+    {
+        var rows = holes[face] = new((current.Holes ?? []).Where(x => x.Face == face).Select(HoleRow.From));
+        var groups = new ComboBox { MinWidth = 105, Margin = new(0, 0, 8, 0) };
+        var form = new StackPanel();
+        var pane = new StackPanel { Margin = new(0, 0, 0, 12) };
+        var toolbar = new WrapPanel { Margin = new(0, 0, 0, 6) };
+        pane.Children.Add(SectionTitle("打孔"));
+        pane.Children.Add(toolbar);
+        pane.Children.Add(form);
+        toolbar.Children.Add(groups);
+        void SelectGroup(int index)
         {
-            var holeRows = holes[face] = new((current.Holes ?? []).Where(x => x.Face == face).Select(HoleRow.From));
-            var holeGrid = NewGrid(holeRows);
-            ChoiceColumn(holeGrid, "孔型", nameof(HoleRow.Kind), CustomMachining.HoleNames, 120);
-            foreach (var (label, field) in new[] { ("U", "U"), ("V", "V"), ("通孔 Ø", "Diameter"), ("沉孔 Ø/边长", "PocketSize"),
-                ("沉孔深", "Depth"), ("四角 R", "Radius"), ("列数", "Columns"), ("行数", "Rows"), ("U 间距", "PitchU"), ("V 间距", "PitchV") })
-                TextColumn(holeGrid, label, field, label == "沉孔 Ø/边长" ? 102 : 68);
-            var holePanel = Section(holeGrid, "添加孔组",
-                () => holeRows.Add(new HoleRow()),
-                () => { if (holeGrid.SelectedItem is HoleRow hole) holeRows.Remove(hole); },
-                "U、V 从基体左下角起算（mm）。方形沉孔的四角 R 留空为直角。阵列行列数含首孔。");
-            holePanel.Margin = new(0, 12, 0, 0);
-            layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-            Grid.SetRow(holePanel, 1);
-            layout.Children.Add(holePanel);
+            groups.ItemsSource = Enumerable.Range(1, rows.Count).Select(i => $"孔组 {i}").ToArray();
+            groups.SelectedIndex = index;
+            groups.IsEnabled = rows.Count > 0;
+            QueuePreview();
         }
-        tabs.Items.Add(new TabItem { Header = CustomMachining.FaceName(face), Content = layout });
+        toolbar.Children.Add(Button("添加孔组", () =>
+        {
+            var plan = ReadRollerPlanOrStandard();
+            var (width, height, _) = plan.Size(face);
+            rows.Add(new HoleRow { Bottom = F(height / 2), Horizontal = plan.RollerCenters.Length >= 2 ? "" : F(width / 2) });
+            SelectGroup(rows.Count - 1);
+        }));
+        var remove = Button("删除孔组", () =>
+        {
+            if (groups.SelectedIndex < 0) return;
+            int index = groups.SelectedIndex;
+            rows.RemoveAt(index);
+            SelectGroup(Math.Min(index, rows.Count - 1));
+        });
+        toolbar.Children.Add(remove);
+        groups.SelectionChanged += (_, _) =>
+        {
+            int index = groups.SelectedIndex;
+            form.Children.Clear();
+            remove.IsEnabled = index >= 0;
+            if (index < 0) return;
+            var selected = rows[index];
+            var kind = new ComboBox { ItemsSource = CustomMachining.HoleNames, SelectedItem = selected.Kind };
+            form.Children.Add(Field("孔型", kind));
+            AddInput("水平位置 / 间距（mm）", selected.Horizontal, v => selected.Horizontal = v);
+            form.Children.Add(Hint("留空按辊孔中点排布。填写 65,150,130 表示首孔离左端 65，后两段中心距为 150、130。"));
+            AddInput("通孔直径（mm）", selected.Diameters, v => selected.Diameters = v);
+            form.Children.Add(Hint("填写 8,10,8 对应三个孔径。只填一个值时，各孔用同一直径。每一竖排沿用该顺序。"));
+            AddInput("首排离下边（mm）", selected.Bottom, v => selected.Bottom = v);
+            AddInput("竖排行数", selected.Rows, v => selected.Rows = v);
+            var pitch = AddInput("竖排中心距（mm）", selected.VerticalPitch, v => selected.VerticalPitch = v);
+            pitch.ToolTip = "多排时填写上下相邻两排的中心距。";
+            var pocket = AddInput("沉孔直径 / 边长（mm）", selected.PocketSize, v => selected.PocketSize = v);
+            var depth = AddInput("沉孔深度（mm）", selected.Depth, v => selected.Depth = v);
+            var radius = AddInput("方孔四角圆角 R（mm）", selected.Radius, v => selected.Radius = v);
+            void UpdatePocketFields()
+            {
+                bool hasPocket = kind.SelectedIndex > 0;
+                pocket.Visibility = depth.Visibility = hasPocket ? Visibility.Visible : Visibility.Collapsed;
+                radius.Visibility = kind.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            kind.SelectionChanged += (_, _) =>
+            {
+                selected.Kind = (string)kind.SelectedItem;
+                UpdatePocketFields();
+                QueuePreview();
+            };
+            UpdatePocketFields();
+        };
+        SelectGroup(rows.Count == 0 ? -1 : 0);
+        remove.IsEnabled = rows.Count > 0;
+        return pane;
+
+        FrameworkElement AddInput(string label, string value, Action<string> set)
+        {
+            var input = new TextBox { Text = value };
+            input.TextChanged += (_, _) => { set(input.Text); QueuePreview(); };
+            var field = Field(label, input);
+            form.Children.Add(field);
+            return field;
+        }
+    }
+
+    static ScrollViewer Scroll(FrameworkElement child) => new()
+    {
+        Content = child, Margin = new(12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+    };
+
+    static FrameworkElement Field(string label, Control input)
+    {
+        var panel = new Grid { Margin = new(0, 3, 0, 3) };
+        panel.ColumnDefinitions.Add(new() { Width = new GridLength(182) });
+        panel.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        panel.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
+        input.MinHeight = 30;
+        AutomationProperties.SetName(input, label);
+        Grid.SetColumn(input, 1);
+        panel.Children.Add(input);
+        return panel;
+    }
+
+    static TextBlock SectionTitle(string label) => new()
+    {
+        Text = label, FontWeight = FontWeights.SemiBold, Margin = new(0, 8, 0, 8)
+    };
+
+    static TextBlock Hint(string text) => Hint(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
+
+    static TextBlock Hint(TextBlock text)
+    {
+        text.Margin = new(0, 4, 0, 8);
+        text.Opacity = .82;
+        return text;
+    }
+
+    static FrameworkElement PreviewPanel(Schematic sketch)
+    {
+        var pane = new DockPanel { Margin = new(0, 0, 0, 4) };
+        var title = SectionTitle("加工预览（示意图）");
+        DockPanel.SetDock(title, Dock.Top);
+        pane.Children.Add(title);
+        var border = new Border { Child = sketch, BorderThickness = new(1), CornerRadius = new(4), Height = 154 };
+        border.SetResourceReference(Border.BackgroundProperty, "GridActionBackgroundBrush");
+        border.SetResourceReference(Border.BorderBrushProperty, "GridCellBorderBrush");
+        pane.Children.Add(border);
+        return pane;
     }
 
     DataGrid NewGrid(System.Collections.IEnumerable source)
@@ -224,13 +335,15 @@ internal sealed class MachiningWindow : Window
         {
             ItemsSource = source, AutoGenerateColumns = false, CanUserAddRows = false, CanUserDeleteRows = false,
             CanUserReorderColumns = false, CanUserSortColumns = false, GridLinesVisibility = DataGridGridLinesVisibility.All,
-            HeadersVisibility = DataGridHeadersVisibility.Column, SelectionMode = DataGridSelectionMode.Single, RowHeight = 30
+            HeadersVisibility = DataGridHeadersVisibility.Column, SelectionMode = DataGridSelectionMode.Single,
+            RowHeight = 34, ColumnHeaderHeight = 34, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         grids.Add(grid);
         return grid;
     }
 
-    static FrameworkElement Section(DataGrid grid, string addText, Action add, Action remove, string hint, FrameworkElement? outline = null)
+    static FrameworkElement Section(DataGrid grid, string addText, Action add, Action remove, string hint)
     {
         var layout = new DockPanel();
         var toolbar = new WrapPanel { Margin = new(0, 0, 0, 6) };
@@ -241,11 +354,6 @@ internal sealed class MachiningWindow : Window
         var text = new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 6) };
         DockPanel.SetDock(text, Dock.Top);
         layout.Children.Add(text);
-        if (outline != null)
-        {
-            DockPanel.SetDock(outline, Dock.Right);
-            layout.Children.Add(outline);
-        }
         layout.Children.Add(grid);
         return layout;
     }
@@ -270,56 +378,162 @@ internal sealed class MachiningWindow : Window
             Header = title, ItemsSource = choices, SelectedItemBinding = new Binding(field), Width = width
         });
 
-    sealed class CutOutline(double width, double height, IEnumerable<CutRow> rows) : FrameworkElement
+    sealed class Schematic : FrameworkElement
     {
-        static readonly Brush CutFill = new SolidColorBrush(Color.FromArgb(78, 59, 130, 246));
-        public double FaceWidth { get; set; } = width;
-        public double FaceHeight { get; set; } = height;
-
-        protected override Size MeasureOverride(Size available) => new(Math.Min(available.Width, 168), 0);
+        public double FaceWidth { get; set; } = 1;
+        public double FaceHeight { get; set; } = 1;
+        public MachiningFace Face { get; set; }
+        public (double X, double Radius)[] Rollers { get; set; } = [];
+        public List<Point2[]> Cuts { get; } = [];
+        public List<(HoleArray Hole, DrillPoint Point)> Holes { get; } = [];
 
         protected override void OnRender(DrawingContext context)
         {
-            if (ActualWidth <= 24 || ActualHeight <= 24) return;
-            double width = FaceWidth, height = FaceHeight;
-            double scale = Math.Min((ActualWidth - 24) / width, (ActualHeight - 24) / height);
-            double x = (ActualWidth - width * scale) / 2;
-            double y = (ActualHeight + height * scale) / 2;
-            Point Local(Point2 point) => new(x + point.X * scale, y - point.Y * scale);
-            var outline = new Pen(Brushes.Gray, 1);
-            context.DrawRectangle(null, outline, new Rect(Local(new Point2(0, height)), Local(new Point2(width, 0))));
-            foreach (var row in rows)
+            if (ActualWidth <= 52 || ActualHeight <= 42) return;
+            double scale = Math.Min((ActualWidth - 52) / FaceWidth, (ActualHeight - 42) / FaceHeight);
+            double x = (ActualWidth - FaceWidth * scale) / 2;
+            double y = (ActualHeight + FaceHeight * scale) / 2;
+            Point Local(double left, double bottom) => new(x + left * scale, y - bottom * scale);
+            Brush Resource(string key) => (Brush)FindResource(key);
+            var neutral = new Pen(Resource("TabUnselectedForegroundBrush"), 1);
+            var accent = new Pen(Resource("TabIndicatorBrush"), 1.2);
+            var fill = Resource("TabSelectedBackgroundBrush");
+            var box = new Rect(Local(0, FaceHeight), Local(FaceWidth, 0));
+            context.DrawRectangle(null, neutral, box);
+            context.PushClip(new RectangleGeometry(box));
+            foreach (var (center, radius) in Rollers)
             {
-                Point2[] points;
-                try { points = MachiningPlan.CutPolygon(width, height, row.Read()); }
-                catch (InvalidDataException) { continue; }
+                if (Face == MachiningFace.Front)
+                    context.DrawEllipse(fill, neutral, Local(center, FaceHeight), radius * scale, radius * scale);
+                else if (Face == MachiningFace.Top)
+                    context.DrawRectangle(fill, neutral, new Rect(Local(center - radius, FaceHeight), Local(center + radius, 0)));
+            }
+            foreach (var points in Cuts)
+            {
                 var shape = new StreamGeometry();
                 using (var path = shape.Open())
                 {
-                    path.BeginFigure(Local(points[0]), true, true);
-                    path.PolyLineTo(points.Skip(1).Select(Local).ToArray(), true, false);
+                    path.BeginFigure(Local(points[0].X, points[0].Y), true, true);
+                    path.PolyLineTo(points.Skip(1).Select(p => Local(p.X, p.Y)).ToArray(), true, false);
                 }
-                context.DrawGeometry(CutFill, new Pen(Brushes.DodgerBlue, 1), shape);
+                context.DrawGeometry(fill, accent, shape);
             }
+            foreach (var (hole, point) in Holes)
+            {
+                var center = Local(point.Center.X, point.Center.Y);
+                double r = point.Diameter * scale / 2, outer = hole.PocketSize * scale / 2;
+                if (hole.Kind == HoleKind.RoundCounterbore) context.DrawEllipse(null, accent, center, outer, outer);
+                if (hole.Kind == HoleKind.SquareCounterbore)
+                    context.DrawRoundedRectangle(null, accent, new Rect(center.X - outer, center.Y - outer, outer * 2, outer * 2),
+                        hole.Radius * scale, hole.Radius * scale);
+                context.DrawEllipse(null, accent, center, r, r);
+                context.DrawLine(accent, new(center.X - 2, center.Y), new(center.X + 2, center.Y));
+                context.DrawLine(accent, new(center.X, center.Y - 2), new(center.X, center.Y + 2));
+            }
+            context.Pop();
         }
     }
 
-    double?[] ReadDistances() => distances.Select(d =>
-        string.IsNullOrWhiteSpace(d.Value) ? (double?)null : Number(d.Value, d.Label)).ToArray();
-
-    void UpdateCutOutlines()
+    CustomMachining ReadRollers()
     {
-        MachiningPlan current;
-        try { current = new MachiningPlan(row with { Machining = new CustomMachining(ReadDistances()) }); }
-        catch (InvalidDataException) { return; }
-        foreach (var (face, outline) in outlines)
+        double?[]? segments = null;
+        if (!string.IsNullOrWhiteSpace(rollerChain.Text) || !string.IsNullOrWhiteSpace(rollerEnd.Text))
         {
-            var (u, v, _) = current.Size(face);
-            outline.FaceWidth = u;
-            outline.FaceHeight = v;
-            outline.InvalidateVisual();
+            int count = standard.RollerCenters.Length;
+            var chain = string.IsNullOrWhiteSpace(rollerChain.Text) ? new double?[count] :
+                Parts(rollerChain.Text).Select(p => p is "*" or "＊" ? (double?)null : Number(p, "辊孔水平位置 / 间距")).ToArray();
+            if (chain.Length != count)
+                throw new InvalidDataException($"辊孔水平参数须填 {count} 项。");
+            double? end = string.IsNullOrWhiteSpace(rollerEnd.Text) ? null : Number(rollerEnd.Text, "尾孔至右端");
+            segments = [.. chain, end];
+        }
+        double[]? diameters = string.IsNullOrWhiteSpace(rollerDiameters.Text) ? null : Numbers(rollerDiameters.Text, "辊孔直径");
+        return new CustomMachining(segments, RollerDiameters: diameters);
+    }
+
+    MachiningPlan ReadRollerPlanOrStandard()
+    {
+        try { return new MachiningPlan(row with { Machining = ReadRollers() }); }
+        catch (InvalidDataException) { return standard; }
+    }
+
+    void QueuePreview()
+    {
+        if (updateQueued) return;
+        updateQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            updateQueued = false;
+            RefreshPreview();
+        }));
+    }
+
+    void RefreshPreview()
+    {
+        MachiningPlan plan;
+        string? rollerError = null;
+        try { plan = new MachiningPlan(row with { Machining = ReadRollers() }); }
+        catch (InvalidDataException ex)
+        {
+            plan = standard;
+            rollerError = ex.Message;
+        }
+        rollerSummary.Text = rollerError == null
+            ? $"基体长度 {Display(plan.Length)} mm    尾孔至右端 {Display(plan.Distances[^1])} mm"
+            : $"辊孔参数待修正，示意图显示标准基体。{rollerError}";
+        var rollers = plan.RollerCenters.Zip(plan.RollerDiameters, (x, d) => (x, d / 2)).ToArray();
+        UpdateSketch(rollerPreview, MachiningFace.Front);
+        foreach (var (face, preview) in previews) UpdateSketch(preview, face);
+
+        foreach (var summary in defaultPositions.Values)
+        {
+            try
+            {
+                var chain = plan.DefaultDrillChain();
+                double right = plan.Length - chain.Sum();
+                summary.Text = $"自动孔位（mm）  水平参数 {string.Join(", ", chain.Select(Display))}    尾孔至右端 {Display(right)}";
+            }
+            catch (InvalidDataException) { summary.Text = "辊孔不足两个，请手填打孔的水平位置。"; }
+        }
+
+        void UpdateSketch(Schematic sketch, MachiningFace face)
+        {
+            (sketch.FaceWidth, sketch.FaceHeight, _) = plan.Size(face);
+            sketch.Face = face;
+            sketch.Rollers = rollers;
+            sketch.Cuts.Clear();
+            sketch.Holes.Clear();
+            if (sketch != rollerPreview)
+            {
+                string? error = rollerError;
+                foreach (var cut in cuts[face])
+                {
+                    try { sketch.Cuts.Add(MachiningPlan.CutPolygon(sketch.FaceWidth, sketch.FaceHeight, cut.Read())); }
+                    catch (InvalidDataException ex) { error ??= ex.Message; }
+                }
+                if (holes.TryGetValue(face, out var groups))
+                    for (int i = 0; i < groups.Count; i++)
+                    {
+                        try
+                        {
+                            var hole = groups[i].Read(face);
+                            var groupPlan = new MachiningPlan(row with { Machining = ReadRollers() with { Holes = [hole] } });
+                            sketch.Holes.AddRange(groupPlan.DrillPoints(hole).Select(point => (hole, point)));
+                        }
+                        catch (InvalidDataException ex) { error ??= $"孔组 {i + 1}：{ex.Message}"; }
+                    }
+                var notice = previewNotices[face];
+                notice.Text = error == null ? "" : $"部分参数待修正。{error}";
+                notice.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
+            }
+            sketch.InvalidateVisual();
         }
     }
+
+    static string[] Parts(string input) => input.Split([',', '，', '、'], StringSplitOptions.TrimEntries);
+    static double[] Numbers(string input, string label) => Parts(input).Select(p => Number(p, label)).ToArray();
+    static string Join(IEnumerable<double> values) => string.Join(", ", values.Select(F));
+    static string Display(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 
     void Save()
     {
@@ -330,10 +544,11 @@ internal sealed class MachiningWindow : Window
         }
         try
         {
-            double?[] segments = ReadDistances();
-            var value = new CustomMachining(segments.Any(v => v != null) ? segments : null,
-                cuts.SelectMany(x => x.Value.Select(cut => new FaceCut(x.Key, cut.Read()))).ToArray(),
-                holes.SelectMany(x => x.Value.Select(hole => hole.Read(x.Key))).ToArray());
+            var value = ReadRollers() with
+            {
+                Cuts = cuts.SelectMany(x => x.Value.Select(cut => new FaceCut(x.Key, cut.Read()))).ToArray(),
+                Holes = holes.SelectMany(x => x.Value.Select(hole => hole.Read(x.Key))).ToArray()
+            };
             _ = new MachiningPlan(row with { Machining = value });
             ValueOnSave = value;
             DialogResult = true;

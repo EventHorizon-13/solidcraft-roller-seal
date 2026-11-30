@@ -12,16 +12,20 @@ public sealed record ProfileCut(CutKind Kind, double A, double B = 0, double C =
 public sealed record FaceCut(MachiningFace Face, ProfileCut Profile);
 public sealed record HoleArray(MachiningFace Face, HoleKind Kind, double U, double V, double Diameter,
     double PocketSize = 0, double Depth = 0, double Radius = 0,
-    int Columns = 1, int Rows = 1, double PitchU = 0, double PitchV = 0);
+    int Columns = 1, int Rows = 1, double PitchU = 0, double PitchV = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? Horizontal = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? Diameters = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AutoHorizontal = false);
 
-public sealed record CustomMachining(double?[]? RollerDistances = null, FaceCut[]? Cuts = null, HoleArray[]? Holes = null)
+public sealed record CustomMachining(double?[]? RollerDistances = null, FaceCut[]? Cuts = null, HoleArray[]? Holes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? RollerDiameters = null)
 {
     public const string Column = "非标加工";
     static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     [JsonIgnore]
     public bool HasCustomDistances => RollerDistances?.Any(value => value.HasValue) == true;
     [JsonIgnore]
-    public bool IsEmpty => !HasCustomDistances && Cuts is not { Length: > 0 } && Holes is not { Length: > 0 };
+    public bool IsEmpty => !HasCustomDistances && RollerDiameters is null && Cuts is not { Length: > 0 } && Holes is not { Length: > 0 };
 
     public static CustomMachining Read(string text)
     {
@@ -66,24 +70,12 @@ public sealed record CustomMachining(double?[]? RollerDistances = null, FaceCut[
             string depth = p.Depth is double d ? $"  深 {N(d)}（{(p.FromOpposite ? "对侧" : "本侧")}）" : "  贯通";
             yield return $"{FaceName(entry.Face)}  {CutNames[(int)p.Kind]}  {sizes}  转 {p.Rotation}°" + (p.Mirror ? "  镜像" : "") + depth;
         }
-        if (Holes is { Length: > 0 }) yield return "孔位 U、V 从各加工面的基体左下角起算";
-        foreach (var hole in Holes ?? [])
-        {
-            string size = hole.Kind switch
-            {
-                HoleKind.RoundCounterbore => $"  沉 Ø{N(hole.PocketSize)} 深 {N(hole.Depth)}",
-                HoleKind.SquareCounterbore => $"  沉 □{N(hole.PocketSize)} 深 {N(hole.Depth)}" +
-                    (hole.Radius > 0 ? $"  四角 R{N(hole.Radius)}" : ""),
-                _ => ""
-            };
-            string array = hole.Columns > 1 || hole.Rows > 1
-                ? $"  {hole.Columns}列×{hole.Rows}行  U距 {N(hole.Columns > 1 ? hole.PitchU : 0)}  V距 {N(hole.Rows > 1 ? hole.PitchV : 0)}"
-                : "";
-            yield return $"{FaceName(hole.Face)}  U{N(hole.U)} V{N(hole.V)}  Ø{N(hole.Diameter)} 通{size}{array}";
-        }
+
     }
 
 }
+
+internal sealed record DrillPoint(Point2 Center, double Diameter);
 
 internal sealed class MachiningPlan
 {
@@ -95,7 +87,8 @@ internal sealed class MachiningPlan
     public bool RightHalf { get; }
     public double[] Distances { get; }
     public double[] RollerCenters { get; }
-    public bool HasCustomDistances { get; }
+    public double[] RollerDiameters { get; }
+    public bool HasCustomRollers { get; }
     public IReadOnlyList<(FaceCut Cut, Point2[] Points)> Cuts { get; }
     public IReadOnlyList<HoleArray> Holes { get; }
 
@@ -112,13 +105,16 @@ internal sealed class MachiningPlan
         if (total > 500) throw new InvalidDataException("非标加工最多支持 500 个辊孔。");
         int count = (int)total;
         var custom = row.Machining ?? new();
-        HasCustomDistances = custom.HasCustomDistances;
+        HasCustomRollers = custom.HasCustomDistances || custom.RollerDiameters is not null;
+        RollerDiameters = ExpandDiameters(custom.RollerDiameters ?? [Diameter], count, "辊孔");
+        if (count == 0 && custom.RollerDiameters is not null)
+            throw new InvalidDataException("当前没有可设置直径的辊孔。");
         if (custom.RollerDistances is { Length: > 0 } overrides && overrides.Length != count + 1)
             throw new InvalidDataException($"需要 {count + 1} 段距离（左端距、相邻孔中心距、右端距）。孔数或半孔设置改变后请重新确认。");
         Distances = Enumerable.Repeat(pitch, count + 1).ToArray();
         Distances[0] = LeftHalf ? 0 : pitch / 2;
         Distances[^1] = RightHalf ? 0 : pitch / 2;
-        if (HasCustomDistances)
+        if (custom.HasCustomDistances)
         {
             for (int i = 0; i < Distances.Length; i++)
             {
@@ -135,6 +131,18 @@ internal sealed class MachiningPlan
         for (int i = 0; i < count; i++) RollerCenters[i] = x += Distances[i];
         Length = x + Distances[^1];
         if (!double.IsFinite(Length) || Length <= 0) throw new InvalidDataException("基体长度必须大于 0。");
+        if (custom.RollerDiameters is not null)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                double radius = RollerDiameters[i] / 2;
+                if (radius >= Height || (i == 0 && !LeftHalf && radius >= Distances[0]) ||
+                    (i == count - 1 && !RightHalf && radius >= Distances[^1]))
+                    throw new InvalidDataException($"第 {i + 1} 个辊孔直径超出基体边界。");
+                if (i > 0 && Distances[i] <= radius + RollerDiameters[i - 1] / 2)
+                    throw new InvalidDataException($"辊孔 {i} 和 {i + 1} 相交或相切，请核对中心距和直径。");
+            }
+        }
 
         Cuts = (custom.Cuts ?? []).Select(cut =>
         {
@@ -148,15 +156,17 @@ internal sealed class MachiningPlan
         var occupied = new HashSet<(MachiningFace Face, Point2 Center)>();
         foreach (var hole in Holes)
         {
-            ValidateHole(hole);
-            foreach (var center in HoleCenters(hole))
+            var points = DrillPoints(hole);
+            foreach (var drill in points)
             {
+                var center = drill.Center;
+                string position = $"{CustomMachining.FaceName(hole.Face)} 左距 {center.X:g}、下距 {center.Y:g}";
                 if (!occupied.Add((hole.Face, center)))
-                    throw new InvalidDataException($"{CustomMachining.FaceName(hole.Face)} U{center.X:g} V{center.Y:g} 的孔位重复。");
+                    throw new InvalidDataException($"{position} 的孔位重复。");
                 double vertical = hole.Face == MachiningFace.Front ? Height - center.Y : 0;
-                double radius = Diameter / 2;
-                if (RollerCenters.Any(x => (x - center.X) * (x - center.X) + vertical * vertical <= radius * radius))
-                    throw new InvalidDataException($"{CustomMachining.FaceName(hole.Face)} U{center.X:g} V{center.Y:g} 的孔中心落在辊孔开口内。");
+                if (RollerCenters.Where((x, i) =>
+                    Math.Pow(x - center.X, 2) + vertical * vertical <= Math.Pow(RollerDiameters[i] / 2, 2)).Any())
+                    throw new InvalidDataException($"{position} 的孔中心落在辊孔开口内。");
             }
         }
     }
@@ -204,35 +214,70 @@ internal sealed class MachiningPlan
         }).ToArray();
     }
 
-    void ValidateHole(HoleArray hole)
+    internal static double[] ChainFromCenters(double[] centers) =>
+        centers.Select((center, i) => i == 0 ? center : center - centers[i - 1]).ToArray();
+
+    public double[] DefaultDrillChain()
+    {
+        if (RollerCenters.Length < 2)
+            throw new InvalidDataException("自动孔位需要至少两个辊孔。请填写水平位置 / 间距。");
+        return ChainFromCenters(RollerCenters.Zip(RollerCenters.Skip(1), (left, right) => (left + right) / 2).ToArray());
+    }
+
+    internal static double[] ExpandDiameters(double[] diameters, int count, string label)
+    {
+        if (diameters.Length == 0 || (diameters.Length != 1 && diameters.Length != count) ||
+            diameters.Any(diameter => !double.IsFinite(diameter) || diameter <= 0))
+            throw new InvalidDataException($"{label}直径须为正数。可填一个共用直径，或按顺序填 {count} 个直径。");
+        return diameters.Length == 1 ? Enumerable.Repeat(diameters[0], count).ToArray() : diameters;
+    }
+
+    public DrillPoint[] DrillPoints(HoleArray hole)
     {
         if (hole == null || hole.Face is not (MachiningFace.Front or MachiningFace.Top) || !Enum.IsDefined(hole.Kind))
             throw new InvalidDataException("打孔仅支持主视图和上视图。");
-        var (w, h, thickness) = Size(hole.Face);
-        if (!new[] { hole.U, hole.V, hole.Diameter, hole.PocketSize, hole.Depth, hole.Radius, hole.PitchU, hole.PitchV }.All(double.IsFinite))
+        var (width, height, thickness) = Size(hole.Face);
+        if (!new[] { hole.V, hole.PocketSize, hole.Depth, hole.Radius, hole.PitchV }.All(double.IsFinite))
             throw new InvalidDataException("打孔尺寸必须为有限数值。");
-        double size = hole.Kind == HoleKind.Through ? hole.Diameter : hole.PocketSize;
-        if (hole.Diameter <= 0 || (hole.Kind != HoleKind.Through &&
-            (hole.PocketSize <= hole.Diameter || hole.Depth <= 0 || hole.Depth >= thickness)))
-            throw new InvalidDataException("通孔直径必须为正，沉孔外尺寸必须大于通孔直径，沉孔深度必须小于贯穿厚度。");
-        if (hole.Kind == HoleKind.SquareCounterbore && (hole.Radius < 0 || hole.Radius >= size / 2))
+        double[] chain = hole.AutoHorizontal ? DefaultDrillChain() : hole.Horizontal ?? LegacyDrillChain(hole);
+        if (chain.Length == 0 || hole.Rows < 1 || (long)hole.Rows * chain.Length > 500)
+            throw new InvalidDataException("每组须有 1 至 500 个孔，请核对水平位置和竖排行数。");
+        if (chain.Any(d => !double.IsFinite(d) || d <= 0))
+            throw new InvalidDataException("首孔离左端及水平中心距均须大于 0。");
+        double[] diameters = ExpandDiameters(hole.Diameters ?? [hole.Diameter], chain.Length, "通孔");
+        if (hole.Kind != HoleKind.Through &&
+            (hole.PocketSize <= diameters.Max() || hole.Depth <= 0 || hole.Depth >= thickness))
+            throw new InvalidDataException("沉孔外尺寸必须大于每个通孔直径，沉孔深度须大于 0 且小于贯穿厚度。");
+        if (hole.Kind == HoleKind.SquareCounterbore && (hole.Radius < 0 || hole.Radius >= hole.PocketSize / 2))
             throw new InvalidDataException("四角圆角半径须为 0 或小于方形边长的一半。");
-        if (hole.Rows < 1 || hole.Columns < 1 || (long)hole.Rows * hole.Columns > 500)
-            throw new InvalidDataException("阵列行列数必须是正整数，每组最多 500 孔。");
-        if (hole.Columns > 1 && hole.PitchU <= size || hole.Rows > 1 && hole.PitchV <= size)
-            throw new InvalidDataException("阵列间距必须大于相应孔的外尺寸。");
 
-        double r = size / 2;
-        double maxU = hole.U + (hole.Columns - 1) * hole.PitchU;
-        double maxV = hole.V + (hole.Rows - 1) * hole.PitchV;
-        if (hole.U <= r || hole.V <= r || maxU + r >= w || maxV + r >= h)
-            throw new InvalidDataException("孔或阵列超出基体边界，须留有边缘余量。");
+        double[] radii = diameters.Select(d => (hole.Kind == HoleKind.Through ? d : hole.PocketSize) / 2).ToArray();
+        if (hole.Rows > 1 && hole.PitchV <= 2 * radii.Max())
+            throw new InvalidDataException("竖排中心距必须大于最大的孔外尺寸。");
+
+        var centers = new double[chain.Length];
+        double x = 0;
+        double lastY = hole.Rows == 1 ? hole.V : hole.V + (hole.Rows - 1) * hole.PitchV;
+        for (int i = 0; i < centers.Length; i++)
+        {
+            centers[i] = x += chain[i];
+            double r = radii[i];
+            if (i > 0 && chain[i] <= r + radii[i - 1])
+                throw new InvalidDataException($"第 {i}、{i + 1} 列孔相交或相切，请增大水平中心距。");
+            if (x <= r || x + r >= width || hole.V <= r || lastY + r >= height)
+                throw new InvalidDataException($"第 {i + 1} 列孔超出基体边界，须留有边缘余量。");
+        }
+        var result = new List<DrillPoint>(hole.Rows * chain.Length);
+        for (int row = 0; row < hole.Rows; row++)
+            for (int i = 0; i < centers.Length; i++)
+                result.Add(new(new Point2(centers[i], hole.V + row * hole.PitchV), diameters[i]));
+        return result.ToArray();
     }
 
-    public static IEnumerable<Point2> HoleCenters(HoleArray hole)
+    public static double[] LegacyDrillChain(HoleArray hole)
     {
-        for (int i = 0; i < hole.Rows; i++)
-            for (int j = 0; j < hole.Columns; j++)
-                yield return new(hole.U + j * hole.PitchU, hole.V + i * hole.PitchV);
+        if (hole.Columns is < 1 or > 500)
+            throw new InvalidDataException("水平孔数须在 1 至 500 之间。");
+        return [hole.U, .. Enumerable.Repeat(hole.PitchU, hole.Columns - 1)];
     }
 }

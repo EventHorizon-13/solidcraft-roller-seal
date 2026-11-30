@@ -28,10 +28,14 @@ public partial class MainWindow : Window
     {
         this.settings=settings;drawingOptions=settings.drawing??new();appearance=settings.Appearance;
         InitializeComponent();
+        MinWidth=Math.Min(MinWidth,SystemParameters.WorkArea.Width);
+        MinHeight=Math.Min(MinHeight,SystemParameters.WorkArea.Height);
         Width=RestoreDimension(settings.windowWidth,MinWidth,SystemParameters.WorkArea.Width,1360);
         Height=RestoreDimension(settings.windowHeight,MinHeight,SystemParameters.WorkArea.Height,860);
         Title=AppBuildInfo.WindowTitle;
-        output.Text=settings.output;dxfBase.Text=settings.dxfBase??OutputNames.DefaultCustomBase();stepBase.Text=settings.stepBase??OutputNames.DefaultCustomBase();
+        output.Text=settings.output;
+        outputBase.Text=OutputNames.SharedBase(settings.outputBase ?? settings.dxfBase ?? settings.stepBase);
+        Topmost=settings.topmost;
         combined.IsChecked=settings.combined;taskCsv.IsChecked=settings.taskCsv;overwrite.IsChecked=settings.overwrite;
         openDxf.IsChecked=settings.openDxf;exportPdf.IsChecked=settings.exportPdf;
         foreach(string name in ModelRules.Columns)
@@ -123,16 +127,18 @@ public partial class MainWindow : Window
     void RefreshDefaultNames()
     {
         string now=OutputNames.Stamp;
-        if(dxfBase.Text==OutputNames.DefaultCustomBase(displayedStamp))dxfBase.Text=OutputNames.DefaultCustomBase(now);
-        if(stepBase.Text==OutputNames.DefaultCustomBase(displayedStamp))stepBase.Text=OutputNames.DefaultCustomBase(now);displayedStamp=now;
+        if(outputBase.Text==OutputNames.DefaultCustomBase(displayedStamp))outputBase.Text=OutputNames.DefaultCustomBase(now);
+        displayedStamp=now;
     }
     internal void SaveSettings()
     {
         settings.output=output.Text;settings.combined=combined.IsChecked==true;settings.taskCsv=taskCsv.IsChecked==true;
         settings.overwrite=overwrite.IsChecked==true;settings.openDxf=openDxf.IsChecked==true;settings.exportPdf=exportPdf.IsChecked==true;
         settings.themeMode=appearance.ToString();settings.drawing=drawingOptions;
-        settings.dxfBase=string.IsNullOrWhiteSpace(dxfBase.Text)||dxfBase.Text==OutputNames.DefaultCustomBase(displayedStamp)?null:dxfBase.Text;
-        settings.stepBase=string.IsNullOrWhiteSpace(stepBase.Text)||stepBase.Text==OutputNames.DefaultCustomBase(displayedStamp)?null:stepBase.Text;
+        string sharedName=OutputNames.SharedBase(outputBase.Text,displayedStamp);
+        settings.outputBase=sharedName==OutputNames.DefaultCustomBase(displayedStamp)?null:sharedName;
+        settings.topmost=Topmost;
+        settings.dxfBase=settings.stepBase=null;
         double savedWidth=WindowState==WindowState.Normal?ActualWidth:RestoreBounds.Width;
         double savedHeight=WindowState==WindowState.Normal?ActualHeight:RestoreBounds.Height;
         if(double.IsFinite(savedWidth)&&savedWidth>=MinWidth)settings.windowWidth=savedWidth;
@@ -164,6 +170,14 @@ public partial class MainWindow : Window
     {
         var dialog=new OpenFolderDialog{Title="选择输出文件夹",InitialDirectory=Directory.Exists(output.Text)?output.Text:""};
         if(dialog.ShowDialog(this)==true){output.Text=dialog.FolderName;SaveSettings();}
+    });
+    void OpenOutput(object sender,RoutedEventArgs e)=>Guard(()=>
+    {
+        string folder=output.Text.Trim();
+        if(string.IsNullOrWhiteSpace(folder))throw new IOException("请先选择输出文件夹。");
+        folder=Path.GetFullPath(folder);
+        if(!Directory.Exists(folder))throw new DirectoryNotFoundException("输出文件夹尚不存在。请先选择现有文件夹，或生成文件后再打开。");
+        Process.Start(new ProcessStartInfo(folder){UseShellExecute=true});
     });
     void AddRowClick(object sender, RoutedEventArgs e) => Guard(() => RunUndoable(() =>
     {
@@ -276,8 +290,8 @@ public partial class MainWindow : Window
         var messages=new List<string>();for(Exception? current=ex;current!=null;current=current.InnerException)messages.Add(current.GetType().Name+": "+current.Message);
         return string.Join("\n原因：",messages.Distinct());
     }
-    static string CustomFileName(TextBox field,string extension,string stamp)=>
-        OutputNames.FileName(string.IsNullOrWhiteSpace(field.Text)?OutputNames.DefaultCustomBase(stamp):field.Text,extension,stamp);
+    string CustomFileName(string extension,string stamp)=>
+        OutputNames.FileName(OutputNames.SharedBase(outputBase.Text,stamp),extension,stamp);
     Task EnsureEngineAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -294,8 +308,8 @@ public partial class MainWindow : Window
             ResolveLocalTemplates();RefreshDefaultNames();
             var csvRows=GetRows();var rows = ModelRules.Validate(csvRows);
             string stamp=OutputNames.Stamp;
-            string stepName=CustomFileName(stepBase,".step",stamp);
-            string dxfName=CustomFileName(dxfBase,".dxf",stamp);
+            string stepName=CustomFileName(".step",stamp);
+            string dxfName=CustomFileName(".dxf",stamp);
             string templateFile = nativeTemplatePath.Trim(), outputFolder = output.Text.Trim();
             if (!File.Exists(templateFile) || !string.Equals(Path.GetExtension(templateFile), ".solidcraft", StringComparison.OrdinalIgnoreCase)) throw new IOException("内置标准模型缺失，请完整解压安装包中的“模板”文件夹。");
             if (outputFolder.Length == 0) throw new IOException("请选择输出文件夹。");
@@ -345,7 +359,7 @@ public partial class MainWindow : Window
             var target = Path.GetFullPath(outputFolder.FolderName);
             cancellation = new(); SetRunning(true); progressBar.Maximum = files.Length; progressBar.Value = 0;
             Progress<ExportProgress> progress = new(p => { SetStatus(p.Message); progressBar.Value = Math.Min(progressBar.Maximum, p.Completed); if (p.Log) Log(p.Message); });
-            var drawing = drawingOptions with{OutputFileName=CustomFileName(dxfBase,".dxf",OutputNames.Stamp),OverwriteOutput=(overwrite.IsChecked==true)};
+            var drawing = drawingOptions with{OutputFileName=CustomFileName(".dxf",OutputNames.Stamp),OverwriteOutput=(overwrite.IsChecked==true)};
             bool createPdf=(exportPdf.IsChecked==true);
             if(createPdf)
             {
@@ -413,7 +427,7 @@ public partial class MainWindow : Window
     internal void VerifyUi()
     {
         if(grid.Columns.Count!=ModelRules.Columns.Length||table.Rows.Count<1)throw new InvalidOperationException("参数表初始化失败。");
-        if(dxfBase.Text!=OutputNames.DefaultCustomBase(displayedStamp)||stepBase.Text!=OutputNames.DefaultCustomBase(displayedStamp))
+        if(outputBase.Text!=OutputNames.DefaultCustomBase(displayedStamp))
             throw new InvalidOperationException("自定义文件名没有使用当天的辊密封_MMDD_默认值。");
         if(Tools.Children.OfType<Button>().Any(button=>Equals(button.Content,"复制选中")))
             throw new InvalidOperationException("参数工具栏仍显示已移除的“复制选中”操作。");

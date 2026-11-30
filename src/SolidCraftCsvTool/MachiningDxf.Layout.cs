@@ -33,8 +33,18 @@ internal static partial class MachiningDxf
             throw new InvalidDataException("第一角投影要求左视图位于主视图右侧，不能使用右视图。");
         Map front=Normalize(page.Front),top=Normalize(page.Top),end=Normalize(page.End);
         IReadOnlyList<ArcPath> frontArcs=[];
-        var frontScene=writer.Record(()=> {frontArcs=DrawView(writer,front);DrawFrontAnnotations(writer,front,frontArcs);});
-        var planScene=writer.Record(()=> {DrawView(writer,top);DrawPlanAnnotations(writer,top,frontArcs.Where(a=>Math.Abs(a.Center.Y-front.Max.Y)<.08||Math.Abs(a.Center.Y-front.Min.Y)<.08).ToArray());});
+        var frontScene=writer.Record(() =>
+        {
+            frontArcs=DrawView(writer,front);
+            DrawFrontAnnotations(writer,front,frontArcs);
+            DrawDrillMarks(writer,front,page.Plan,MachiningFace.Front);
+        });
+        var planScene=writer.Record(() =>
+        {
+            DrawView(writer,top);
+            DrawPlanAnnotations(writer,top,frontArcs.Where(a=>Math.Abs(a.Center.Y-front.Max.Y)<.08||Math.Abs(a.Center.Y-front.Min.Y)<.08).ToArray());
+            DrawDrillMarks(writer,top,page.Plan,MachiningFace.Top);
+        });
         var endScene=writer.Record(()=> {DrawView(writer,end);DrawEndAnnotations(writer,end);});
         double sideX=frontScene.Bounds.MaxX+writer.Options.ViewGap-endScene.Bounds.MinX;
         double planY=frontScene.Bounds.MinY-writer.Options.ViewGap-planScene.Bounds.MaxY;
@@ -44,7 +54,7 @@ internal static partial class MachiningDxf
             double y = result.Bounds.MinY - writer.DimensionRow;
             var notes = writer.Record(() =>
             {
-                foreach (string note in machining.DrawingNotes())
+                foreach (string note in machining.DrawingNotes().Concat(DrillNotes(page.Plan)))
                 {
                     double textHeight = writer.DimensionTextHeight;
                     writer.Text(note, new(TextWidth(note, textHeight)/2, y), textHeight);
@@ -54,6 +64,69 @@ internal static partial class MachiningDxf
             result.Include(notes);
         }
         return result;
+    }
+
+    static void DrawDrillMarks(Writer writer, Map view, MachiningPlan? plan, MachiningFace face)
+    {
+        if (plan == null || view.Projection.ModelOrigin is not { } origin) return;
+        double bottom = face == MachiningFace.Front ? -plan.Height : -plan.Width / 2;
+        var lanes = new List<double>();
+        foreach (var (id, hole, point) in DrillMarks(plan, face).OrderBy(mark => mark.Point.Center.X))
+        {
+            var center = view.At(origin.X + point.Center.X, origin.Y + bottom + point.Center.Y);
+            double radius = (hole.Kind == HoleKind.Through ? point.Diameter : hole.PocketSize) / 2;
+            double textHeight = writer.DimensionTextHeight;
+            double labelWidth = TextWidth(id, textHeight);
+            int lane = lanes.FindIndex(end => center.X - labelWidth / 2 > end + textHeight * 0.5);
+            if (lane < 0) { lane = lanes.Count; lanes.Add(0); }
+            double y = view.Max.Y + writer.DimensionRow * (2.5 + lane);
+            // Center marks and leaders identify the exact holes in the coordinate table.
+            double cross = Math.Min(radius * .6, textHeight);
+            writer.Line(new(center.X - cross, center.Y), new(center.X + cross, center.Y));
+            writer.Line(new(center.X, center.Y - cross), new(center.X, center.Y + cross));
+            writer.Line(new(center.X, center.Y + cross), new(center.X + textHeight, y - textHeight * .7));
+            writer.Text(id, new(center.X + textHeight, y), textHeight);
+            lanes[lane] = center.X + textHeight + labelWidth / 2;
+        }
+    }
+
+    static IEnumerable<(string Id, HoleArray Hole, DrillPoint Point)> DrillMarks(MachiningPlan plan, MachiningFace face)
+    {
+        string prefix = face == MachiningFace.Front ? "F" : "T";
+        int number = 0;
+        foreach (var hole in plan.Holes.Where(hole => hole.Face == face))
+            foreach (var point in plan.DrillPoints(hole))
+                yield return ($"{prefix}{++number}", hole, point);
+    }
+
+    static IEnumerable<string> DrillNotes(MachiningPlan? plan)
+    {
+        if (plan == null) yield break;
+        static string N(double value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        if (plan.HasCustomRollers)
+            foreach (var line in plan.RollerCenters.Select((x, i) => $"孔{i + 1}  左距 {N(x)}  Ø{N(plan.RollerDiameters[i])}").Chunk(3))
+                yield return "辊孔  " + string.Join("    /    ", line);
+
+        foreach (var face in new[] { MachiningFace.Front, MachiningFace.Top })
+        {
+            var marks = DrillMarks(plan, face).ToArray();
+            if (marks.Length == 0) continue;
+            yield return $"{CustomMachining.FaceName(face)}打孔（左距、下距从基体左下角起算，mm）";
+            foreach (var line in marks.Select(mark =>
+            {
+                var (id, hole, point) = mark;
+                var p = point.Center;
+                string pocket = hole.Kind switch
+                {
+                    HoleKind.RoundCounterbore => $"  沉 Ø{N(hole.PocketSize)} 深 {N(hole.Depth)}",
+                    HoleKind.SquareCounterbore => $"  沉 □{N(hole.PocketSize)} 深 {N(hole.Depth)}" +
+                        (hole.Radius > 0 ? $"  四角 R{N(hole.Radius)}" : ""),
+                    _ => ""
+                };
+                return $"{id}  左距 {N(p.X)}  下距 {N(p.Y)}  Ø{N(point.Diameter)} 通{pocket}";
+            }).Chunk(2))
+                yield return string.Join("    /    ", line);
+        }
     }
 
     internal static string DrawingName(string name,int sequence)

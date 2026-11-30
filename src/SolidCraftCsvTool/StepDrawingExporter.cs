@@ -11,12 +11,12 @@ internal sealed record Box2(double MinX, double MinY, double MaxX, double MaxY)
     public double Width => MaxX - MinX;
     public double Height => MaxY - MinY;
 }
-internal sealed record Projection2(string Name, IReadOnlyList<Line2> Lines, IReadOnlyList<Polyline2> Polylines, Box2 Bounds);
+internal sealed record Projection2(string Name, IReadOnlyList<Line2> Lines, IReadOnlyList<Polyline2> Polylines, Box2 Bounds, Point2? ModelOrigin = null);
 internal sealed record ObliqueProjection(double Dx, double Dy);
 internal sealed record StepFeatureSet(IReadOnlyList<DetectedArc> Arcs, double? Pitch, double? Diameter,
     IReadOnlyList<double> FrontBreaks, IReadOnlyList<double> FrontBreakY, IReadOnlyList<double> PlanBreakX, IReadOnlyList<double> PlanBreakY,
     IReadOnlyList<ObliqueProjection> PlanSlants, string Note);
-internal sealed record StepDrawingPage(string Name, Projection2 Front, Projection2 Top, Projection2 End, StepFeatureSet Features, CustomMachining? Machining = null);
+internal sealed record StepDrawingPage(string Name, Projection2 Front, Projection2 Top, Projection2 End, StepFeatureSet Features, CustomMachining? Machining = null, MachiningPlan? Plan = null);
 
 public static class StepDrawingExporter
 {
@@ -112,7 +112,7 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
     }
 
     internal static async Task<StepDrawingPage> CaptureCurrentAsync(ControlClient client, string work, int index,
-        string name, IProgress<ExportProgress> progress, CancellationToken cancellation, CustomMachining? machining = null)
+        string name, IProgress<ExportProgress> progress, CancellationToken cancellation, CustomMachining? machining = null, MachiningPlan? plan = null)
     {
         Directory.CreateDirectory(work);
         progress.Report(new($"正在从当前模型提取三视图 {index + 1}：{name}", index));
@@ -121,7 +121,7 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
             Projection2 front = await ExportProjection(client, work, $"{index:D4}-front.dxf", "front", cancellation);
             Projection2 top = await ExportProjection(client, work, $"{index:D4}-top.dxf", "top", cancellation);
             Projection2 end = await ExportProjection(client, work, $"{index:D4}-left.dxf", "left", cancellation);
-            return new(name, front, top, end, DxfFeatureDetector.Analyze(front, top), machining);
+            return new(name, front, top, end, DxfFeatureDetector.Analyze(front, top), machining, plan);
         }
         finally
         {
@@ -204,7 +204,15 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
         }
         string path = Path.Combine(work, file);
         await client.ExecuteAsync("file.export_view_dxf", new { camera, hidden = "dashed", tolerance = 0.005, path });
-        return DxfProjectionReader.Read(path, view);
+        var result = DxfProjectionReader.Read(path, view);
+        if (view is "front" or "top" &&
+            camera.TryGetProperty("target", out var target) && target.GetArrayLength() == 3)
+        {
+            // Orthographic DXF coordinates are relative to the camera's target.
+            // Front uses model X/Z and top uses model X/Y.
+            result = result with { ModelOrigin = new(-target[0].GetDouble(), -target[view == "front" ? 2 : 1].GetDouble()) };
+        }
+        return result;
     }
 }
 

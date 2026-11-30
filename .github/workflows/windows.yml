@@ -1,4 +1,4 @@
-name: Build and release 2.5.0
+name: Build and release 2.5.1
 on:
   workflow_dispatch:
   push:
@@ -35,7 +35,7 @@ jobs:
       - name: Set release identity
         shell: pwsh
         run: |
-          "BUILD_VERSION=2.5.0" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "BUILD_VERSION=2.5.1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'China Standard Time').ToString('yyyy-MM-dd HH:mm:ss')
           "BUILD_DATE=$date" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Verify semicircle and core regression checks
@@ -137,7 +137,7 @@ jobs:
       - name: Set release identity
         shell: bash
         run: |
-          echo "BUILD_VERSION=2.5.0" >> "$GITHUB_ENV"
+          echo "BUILD_VERSION=2.5.1" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
       - name: Install open-source PDF renderer
         run: npm install --prefix tools/pdf-export --ignore-scripts --no-audit --no-fund
@@ -216,20 +216,19 @@ jobs:
             printf 'Expected four architecture packages, found %s\n' "${#files[@]}"
             exit 1
           fi
-          tag="v2.5.0"
-          title="v2.5.0"
+          tag="v2.5.1"
+          title="v2.5.1"
           cat > dist/release-notes.md <<'EOF'
-          ## v2.5.0
+          ## v2.5.1
 
           ### 变更
 
-          - 参数区支持 Excel/WPS 批量粘贴、键盘移格、撤销和重做。
-          - 各段辊孔中心距与首尾端距可单独设置，继续支持半孔、斜边和子母槽。
-          - 主视图、上视图和左视图可添加异形切，支持贯通和指定深度。
-          - 主视图和上视图可添加圆形通孔、圆形沉孔或方形沉孔，并设置行列阵列和方形四角圆角。
-          - 加工图预览在独立窗口打开，支持缩放、平移和全屏。
+          - 主视图和上视图按逐段水平间距和逐孔直径打孔，默认孔位落在相邻辊孔中心的中点。
+          - 加工图标注孔编号、位置、直径和沉孔尺寸。非标辊孔可填写逐孔直径。
+          - 非标加工窗口新增实时示意图，优化窄窗口的输入和滚动。
+          - 组合 STEP、DXF 和 PDF 共用自定义文件名，新增打开输出文件夹和窗口置顶。
 
-          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.4.11...v2.5.0
+          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.5.0...v2.5.1
           EOF
           printf '\n源码提交：%s\n' "$GITHUB_SHA" >> dist/release-notes.md
           if gh release view "$tag" >/dev/null 2>&1; then

@@ -15,7 +15,7 @@ internal static class CustomMachiningModel
 
     public static async Task ApplyAsync(ControlClient client, MachiningPlan plan, CancellationToken token)
     {
-        if (plan.HasCustomDistances)
+        if (plan.HasCustomRollers)
         {
             for (int i = 0; i < plan.RollerCenters.Length; i++)
             {
@@ -24,7 +24,7 @@ internal static class CustomMachiningModel
                 {
                     @base = new object[] { Format(plan.RollerCenters[i]), "-密封宽度/2-1", 0 },
                     axis = new[] { 0, 1, 0 },
-                    radius = "辊径/2",
+                    radius = Format(plan.RollerDiameters[i] / 2),
                     height = "密封宽度+2",
                     operation = "cut",
                     targets = new[] { Body },
@@ -47,12 +47,13 @@ internal static class CustomMachiningModel
         {
             string name = $"孔组 {++group}";
             var plane = Plane(plan, hole.Face);
-            var centers = MachiningPlan.HoleCenters(hole).ToArray();
+            var drilling = plan.DrillPoints(hole);
             async Task DrawProfiles(bool pocket)
             {
-                foreach (Point2 p in centers)
+                foreach (var drill in drilling)
                 {
                     token.ThrowIfCancellationRequested();
+                    Point2 p = drill.Center;
                     if (pocket && hole.Kind == HoleKind.SquareCounterbore)
                     {
                         double r = hole.PocketSize / 2;
@@ -68,7 +69,7 @@ internal static class CustomMachiningModel
                         await client.ExecuteAsync("sketch.circle.center", new
                         {
                             center = Pair(p.X, p.Y),
-                            diameter = pocket ? hole.PocketSize : hole.Diameter
+                            diameter = pocket ? hole.PocketSize : drill.Diameter
                         });
                     }
                 }

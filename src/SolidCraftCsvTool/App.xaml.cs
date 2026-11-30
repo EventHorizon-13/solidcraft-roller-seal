@@ -108,6 +108,8 @@ internal sealed class DesktopSettings
     public bool openDxf {get;set;}
     public bool exportPdf {get;set;}
     public string themeMode {get;set;}="Automatic";
+    public string? outputBase {get;set;}
+    public bool topmost {get;set;}
     public string? dxfBase {get;set;}
     public string? stepBase {get;set;}
     public DrawingOptions drawing {get;set;}=new();

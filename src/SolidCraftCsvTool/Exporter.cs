@@ -87,7 +87,7 @@ public static class Exporter
                 if (previousWasCustom) await client.ExecuteAsync("doc.open", new { path = template });
                 var changes = ModelRules.ChangesWithDefaults(row, defaults);
                 MachiningPlan? machining = row.Machining is { IsEmpty: false } ? new(row) : null;
-                if (machining is { HasCustomDistances: true })
+                if (machining is { HasCustomRollers: true })
                     await CustomMachiningModel.SetRollerDistancesAsync(client, machining, changes);
                 await client.ExecuteAsync("parameters.change", new { changes });
                 if (machining != null) await CustomMachiningModel.ApplyAsync(client, machining, cancellation);
@@ -106,7 +106,7 @@ public static class Exporter
                 if (preview != null)
                 {
                     preview.Add(await StepDrawingExporter.CaptureCurrentAsync(client, work, completed, row.Name,
-                        progress, cancellation, row.Machining));
+                        progress, cancellation, row.Machining, machining));
                     completed++;
                     continue;
                 }
@@ -127,7 +127,7 @@ public static class Exporter
                 cancellation.ThrowIfCancellationRequested();
                 string native = Path.Combine(work, OutputNames.Part(row.Name,stamp) + ".solidcraft"), step = Path.Combine(work, OutputNames.Part(row.Name,stamp) + ".step");
                 await client.ExecuteAsync("file.save_as", new { path = native, format = "container", cache = true, preview = true });
-                if(options.Drawing!=null)drawingPages.Add(await StepDrawingExporter.CaptureCurrentAsync(client,work,completed,row.Name,progress,cancellation,row.Machining));
+                if(options.Drawing!=null)drawingPages.Add(await StepDrawingExporter.CaptureCurrentAsync(client,work,completed,row.Name,progress,cancellation,row.Machining,machining));
                 if(options.ExportStep)await client.ExecuteAsync("file.export", new { path = step, format = "step" });
                 PublishFile(native, Path.Combine(options.Output, Path.GetFileName(native)), options.Overwrite);
                 if(options.ExportStep)PublishFile(step, Path.Combine(options.Output, Path.GetFileName(step)), options.Overwrite);

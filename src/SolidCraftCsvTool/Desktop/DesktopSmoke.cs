@@ -1,3 +1,4 @@
+using System.Windows.Automation;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -144,17 +145,36 @@ internal static class DesktopSmoke
         editor.Show();
         await Settle(editor);
         var tabs = All(editor).OfType<TabControl>().Single();
-        string[] names = ["非标孔距", "主视图", "上视图", "左视图"];
+        string[] names = ["非标辊孔", "主视图", "上视图", "左视图"];
         if (!tabs.Items.OfType<TabItem>().Select(x => x.Header?.ToString()).SequenceEqual(names))
             throw new InvalidOperationException("非标加工界面的视图选项缺失。");
+        editor.Width = editor.MinWidth;
+        editor.Height = editor.MinHeight;
         foreach (int tab in new[] { 1, 2, 3 })
         {
             tabs.SelectedIndex = tab;
             await Settle(editor);
             var buttons = All(editor).OfType<Button>().Where(b => b.IsVisible).ToArray();
+            if (!All(editor).OfType<TextBlock>().Any(t => t.IsVisible && t.Text == "加工预览（示意图）"))
+                throw new InvalidOperationException("缺少非标加工预览。");
             if (!buttons.Any(b => Equals(b.Content, "添加切口")) ||
                 buttons.Any(b => Equals(b.Content, "添加孔组")) != (tab != 3))
                 throw new InvalidOperationException("异形切或打孔入口与视图不匹配。");
+        }
+        tabs.SelectedIndex = 1;
+        await Settle(editor);
+        All(editor).OfType<Button>().Single(b => b.IsVisible && Equals(b.Content, "添加孔组"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle(editor);
+        if (!All(editor).OfType<TextBox>().Any(b => b.IsVisible && AutomationProperties.GetName(b) == "水平位置 / 间距（mm）"))
+            throw new InvalidOperationException("缺少水平位置与间距输入框。");
+        if (screenshot != null)
+        {
+            Capture(editor, Path.ChangeExtension(screenshot, "machining.png"));
+            DesktopApp.SetAppearance(AppearanceMode.Dark);
+            await Settle(editor);
+            Capture(editor, Path.ChangeExtension(screenshot, "machining-dark.png"));
+            DesktopApp.SetAppearance(AppearanceMode.Light);
         }
         editor.Close();
 
@@ -194,6 +214,12 @@ internal static class DesktopSmoke
         }
         DesktopApp.SetAppearance(AppearanceMode.Light);await Settle(window);
         await VerifyMachiningWindows(window, Arg("--screenshot"));
+        var pin = All(window).OfType<CheckBox>().Single(x => Equals(x.Content, "置顶"));
+        bool wasPinned = window.Topmost;
+        pin.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, !wasPinned);
+        await Settle(window);
+        if (window.Topmost == wasPinned) throw new InvalidOperationException("置顶开关未更新主窗口。");
+        pin.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, wasPinned);
         if(Arg("--screenshot") is string normal)
         {
             Capture(window,normal);
