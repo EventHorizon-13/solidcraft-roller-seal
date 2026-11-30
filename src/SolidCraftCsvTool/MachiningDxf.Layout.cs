@@ -141,7 +141,7 @@ internal static partial class MachiningDxf
         {
             var center=Project(mark.Point.Center);
             double radius=mark.Point.Diameter/2;
-            var label=new Point2(center.X+radius+w.DimensionTextHeight*2,center.Y+w.DimensionTextHeight*1.1);
+            var label=new Point2(center.X+radius+writer.DimensionTextHeight*2,center.Y+writer.DimensionTextHeight*1.1);
             writer.DiameterDimension(center,radius,label);
         }
         // Exact profile parameters, after mirror/rotation, not inferred from tessellated edges.
