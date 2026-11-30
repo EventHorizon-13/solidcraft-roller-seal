@@ -290,6 +290,30 @@ internal sealed class MachiningPlan
         _ => throw new InvalidDataException("加工视图无效。")
     };
 
+    // Dimension endpoints use the same local coordinate transform as CutPolygon.
+    internal static (string Label, Point2 A, Point2 B)[] CutDimensions(double width, double height, ProfileCut cut)
+    {
+        var (a, b, c, d) = (cut.A, cut.B, cut.C, cut.D);
+        var (w, h) = cut.Rotation is 90 or 270 ? (height, width) : (width, height);
+        (string Label, Point2 A, Point2 B)[] segments = cut.Kind switch
+        {
+            CutKind.Step => [("a", new(0, 0), new(a, 0)), ("b", new(a, 0), new(a, b))],
+            CutKind.Notch => [("a", new(0, 0), new(0, a)), ("b", new(0, a), new(b, a)), ("c", new(b, a), new(b, a+c)), ("d", new(b, a+c), new(b-d, a+c))],
+            CutKind.Bevel => [("a", new(0, h), new(a, h)), ("b", new(0, h-b), new(0, h))],
+            CutKind.SlopedStep => [("a", new(0, 0), new(a, 0)), ("b", new(w-b, h-c), new(w, h-c)), ("c", new(w, h-c), new(w, h))],
+            _ => []
+        };
+        Point2 Transform(Point2 p)
+        {
+            double u = cut.Mirror ? w-p.X : p.X;
+            return cut.Rotation switch
+            {
+                90 => new(h-p.Y,u), 180 => new(w-u,h-p.Y), 270 => new(p.Y,w-u), _ => new(u,p.Y)
+            };
+        }
+        return segments.Select(s => (s.Label, Transform(s.A), Transform(s.B))).ToArray();
+    }
+
     internal static Point2[] CutPolygon(double width, double height, ProfileCut cut)
     {
         var (a, b, c, d) = (cut.A, cut.B, cut.C, cut.D);

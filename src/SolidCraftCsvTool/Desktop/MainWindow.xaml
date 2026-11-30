@@ -23,29 +23,35 @@
    <TextBox x:Name="outputBase" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" MinHeight="32" VerticalContentAlignment="Center"
      ToolTip="组合 STEP、DXF 和 PDF 共用此文件名，扩展名自动添加。"/>
   </Grid>
-  <DockPanel Grid.Row="1" Margin="0,0,0,10" LastChildFill="True">
-   <StackPanel x:Name="Info" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0">
+  <Grid Grid.Row="1" Margin="0,0,0,8">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <WrapPanel x:Name="Tools" VerticalAlignment="Center">
+    <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
+     <Button Content="导入 CSV" Click="ImportCsv" Padding="9,4" Margin="0,0,4,0"/>
+     <Button Content="导出 CSV" Click="ExportCsv" Padding="9,4"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
+     <Button Content="添加辊密封" Click="AddRowClick" Padding="9,4" Margin="0,0,4,0"/>
+     <Button Content="删除辊密封" Click="DeleteSelected" Padding="9,4" Margin="0,0,4,0"/>
+     <Button Content="非标加工…" Click="EditSelectedMachining" Padding="9,4"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
+     <Button Content="撤销" Click="UndoRowsClick" Padding="9,4" Margin="0,0,4,0"/>
+     <Button Content="重做" Click="RedoRowsClick" Padding="9,4" Margin="0,0,4,0"/>
+     <Button Content="检查参数" Click="CheckRows" Padding="9,4"/>
+    </StackPanel>
+    <TextBlock x:Name="rowCount" VerticalAlignment="Center" Opacity="0.75" Margin="0,0,0,4"/>
+   </WrapPanel>
+   <StackPanel x:Name="Info" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0">
     <CheckBox Content="置顶" VerticalAlignment="Center" Margin="0,0,8,0"
       IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
-    <Button Content="设置" MinWidth="60" Margin="0,0,6,0" Click="ConfigureDrawing"/>
-    <Button Content="关于" MinWidth="60" Click="ShowAbout"/>
+    <Button Content="设置" MinWidth="54" Margin="0,0,4,0" Click="ConfigureDrawing"/>
+    <Button Content="关于" MinWidth="54" Click="ShowAbout"/>
    </StackPanel>
-   <WrapPanel x:Name="Tools">
-    <Button Content="导入 CSV" Click="ImportCsv" Padding="10,5" Margin="0,0,6,0"/>
-    <Button Content="导出 CSV" Click="ExportCsv" Padding="10,5" Margin="0,0,6,0"/>
-    <Button Content="添加辊密封" Click="AddRowClick" Padding="10,5" Margin="0,0,6,0"/>
-    <Button Content="删除辊密封" Click="DeleteSelected" Padding="10,5" Margin="0,0,6,0"/>
-    <TextBlock x:Name="rowCount" VerticalAlignment="Center" Margin="2,0,12,0"/>
-    <Button Content="非标加工…" Click="EditSelectedMachining" Padding="10,5" Margin="0,0,6,0"/>
-    <Button Content="撤销" Click="UndoRowsClick" Padding="10,5" Margin="0,0,6,0"/>
-    <Button Content="重做" Click="RedoRowsClick" Padding="10,5" Margin="0,0,6,0"/>
-    <Button Content="检查参数" Click="CheckRows" Padding="10,5" Margin="0,0,6,0"/>
-    <Button Content="STEP 合并出图 DXF" Click="StepDrawingClick" Padding="10,5" Margin="0,0,6,0"/>
-   </WrapPanel>
-  </DockPanel>
+  </Grid>
   <Grid x:Name="GridHost" Grid.Row="2" ClipToBounds="True">
   <DataGrid x:Name="grid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
-   HeadersVisibility="All" RowHeaderWidth="37" FrozenColumnCount="1" CanUserReorderColumns="False" AlternationCount="2" SelectionMode="Extended" SelectionUnit="CellOrRowHeader" RowHeight="32" ColumnHeaderHeight="34"
+   HeadersVisibility="All" RowHeaderWidth="37" FrozenColumnCount="1" CanUserReorderColumns="False" AlternationCount="2" SelectionMode="Extended" SelectionUnit="CellOrRowHeader" RowHeight="32" ColumnHeaderHeight="34" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
    GridLinesVisibility="Horizontal" EnableRowVirtualization="True" EnableColumnVirtualization="True">
    <DataGrid.RowStyle>
     <Style TargetType="{x:Type DataGridRow}">
@@ -110,6 +116,7 @@
     <CheckBox x:Name="exportPdf" Content="同时导出 PDF" Margin="0,5,0,5"/>
    </WrapPanel>
    <WrapPanel HorizontalAlignment="Right" Margin="0,4,0,0">
+    <Button x:Name="stepDrawing" Content="STEP 合并出图 DXF" Click="StepDrawingClick" Padding="12,6" Margin="0,0,12,0"/>
     <Button x:Name="preview" Content="预览 (F5)" Padding="12,6" Margin="0,0,6,0" Click="PreviewClick"/>
     <Button x:Name="run" Content="生成并导出 STEP" Padding="12,6" Margin="0,0,6,0" Click="RunExportClick"/>
     <Button x:Name="runDxf" Content="一键生成并导出 DXF" Padding="12,6" Margin="0,0,6,0" Click="RunDxfClick"/>

@@ -89,6 +89,16 @@ public partial class MainWindow : Window
             }
             column.Header=name.Replace("半圆","半孔");column.MinWidth=64;column.Width=new DataGridLength(1,DataGridLengthUnitType.Star);column.CanUserSort=false;
             if (name == CustomMachining.Column) column.MinWidth = 112;
+            if (name is "孔距" or "孔径")
+            {
+                column.Width = new DataGridLength(64);
+                var tooltip = name == "孔距"
+                    ? "标准孔距如 120；尺寸链如 60,120*4,60（左端距、中心距、右端距）。* 代表标准默认值 120 的对应段。"
+                    : "标准孔径如 90；逐孔孔径如 90*2,85,90*2。";
+                var style = new Style(typeof(DataGridCell), grid.CellStyle);
+                style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, tooltip));
+                column.CellStyle = style;
+            }
             grid.Columns.Add(column);
         }
         var headerStyle=new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader));
@@ -104,10 +114,99 @@ public partial class MainWindow : Window
         grid.ColumnHeaderStyle=headerStyle;
         grid.ItemsSource=table.DefaultView;InitializeSpreadsheetInteractions();ResolveLocalTemplates();AddRow(ModelRules.DefaultRow());InitializeUndoRedo();
         grid.LoadingRow += (_, e) => e.Row.Header = (e.Row.GetIndex() + 1).ToString(CultureInfo.InvariantCulture);
-        table.DefaultView.ListChanged += (_, _) => UpdateRowCount();
+        table.DefaultView.ListChanged += (_, _) => { UpdateRowCount(); ScheduleOptionalColumns(); };
+        grid.PreviewMouseLeftButtonDown += ToggleGridCheckbox;
+        grid.Loaded += (_, _) => AlignHorizontalScrollBar();
         UpdateRowCount();
+        UpdateOptionalColumns();
         Closing+=OnClosing;
     }
+    bool optionalColumnsQueued;
+    void ScheduleOptionalColumns()
+    {
+        if (optionalColumnsQueued) return;
+        optionalColumnsQueued = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+        {
+            optionalColumnsQueued = false;
+            UpdateOptionalColumns();
+        }));
+    }
+
+    void UpdateOptionalColumns()
+    {
+        bool AnyFlag(string name) => table.Rows.Cast<DataRow>().Any(r => r.RowState != DataRowState.Deleted && r[name] is true);
+        void Show(bool visible, params string[] names)
+        {
+            foreach (string name in names)
+            {
+                var column = grid.Columns[Array.IndexOf(ModelRules.Columns, name)];
+                var visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                if (column.Visibility == visibility) continue;
+                if (!visible)
+                    foreach (var cell in grid.SelectedCells.Where(c => ReferenceEquals(c.Column, column)).ToArray())
+                        grid.SelectedCells.Remove(cell);
+                column.Visibility = visibility;
+            }
+        }
+        Show(AnyFlag("左斜边") || AnyFlag("右斜边"), "斜边Y", "斜边Z");
+        Show(AnyFlag("子头"), "子头宽", "子头突出");
+        Show(AnyFlag("母槽"), "母槽宽", "母槽深");
+        foreach (string name in new[] { "孔径", "孔距" })
+        {
+            var column = grid.Columns[Array.IndexOf(ModelRules.Columns, name)];
+            double width = 64;
+            foreach (DataRow row in table.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted) continue;
+                var value = Convert.ToString(row[name], CultureInfo.InvariantCulture) ?? "";
+                var measured = new FormattedText(value, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    new Typeface(grid.FontFamily, grid.FontStyle, grid.FontWeight, grid.FontStretch), grid.FontSize,
+                    Brushes.Black, VisualTreeHelper.GetDpi(grid).PixelsPerDip);
+                width = Math.Max(width, Math.Ceiling(measured.WidthIncludingTrailingWhitespace) + 24);
+            }
+            column.Width = new DataGridLength(width);
+        }
+        ScheduleFillHandleUpdate();
+    }
+
+    void ToggleGridCheckbox(object sender, MouseButtonEventArgs e)
+    {
+        if (grid.IsReadOnly || !grid.IsEnabled || e.ChangedButton != MouseButton.Left) return;
+        var origin = e.OriginalSource as DependencyObject;
+        var check = FindAncestor<CheckBox>(origin);
+        var cell = FindAncestor<DataGridCell>(origin);
+        if (check == null || cell == null || cell.DataContext is not DataRowView item) return;
+        int index = grid.Columns.IndexOf(cell.Column);
+        if (index < 0 || !ModelRules.Flags.Contains(ModelRules.Columns[index])) return;
+        e.Handled = true;
+        if (e.ClickCount > 1) return;
+        string name = ModelRules.Columns[index];
+        RunUndoable(() => item.Row[name] = item.Row[name] is not true);
+        grid.SelectedCells.Clear();
+        grid.CurrentCell = new DataGridCellInfo(item, cell.Column);
+        if (!grid.SelectedCells.Contains(grid.CurrentCell)) grid.SelectedCells.Add(grid.CurrentCell);
+        cell.Focus();
+    }
+
+    void AlignHorizontalScrollBar()
+    {
+        var bar = FindVisualChild<ScrollBar>(grid, b => b.Orientation == Orientation.Horizontal && b.Name == "PART_HorizontalScrollBar");
+        if (bar == null || VisualTreeHelper.GetParent(bar) is not Grid host) return;
+        // The WPF DataGrid template reserves a blank cell for frozen columns.
+        // Extend the track into that reserved area without changing frozen-column behavior.
+        if (host.ColumnDefinitions.Count == 2 && Grid.GetColumn(bar) == 1)
+        {
+            Grid.SetColumn(bar, 0);
+            Grid.SetColumnSpan(bar, 2);
+            if (VisualTreeHelper.GetParent(host) is Grid outer && outer.ColumnDefinitions.Count >= 3 && Grid.GetColumn(host) == 1)
+            {
+                Grid.SetColumn(host, 0);
+                Grid.SetColumnSpan(host, 2);
+            }
+        }
+    }
+
     static double RestoreDimension(double value,double minimum,double available,double fallback)
     {
         if(!double.IsFinite(value)||value<=0)value=fallback;
@@ -151,13 +250,63 @@ public partial class MainWindow : Window
         if(double.IsFinite(savedHeight)&&savedHeight>=MinHeight)settings.windowHeight=savedHeight;
         settings.Save();
     }
-    void AddRow(string[] cells)=>table.Rows.Add(ModelRules.ExpandRow(cells).Select((value,i)=>ModelRules.Flags.Contains(ModelRules.Columns[i])?(object)(value=="1"):value).ToArray());
+    void AddRow(string[] cells)
+    {
+        var values = ModelRules.ExpandRow(cells).ToArray();
+        var custom = CustomMachining.Read(values[^1]);
+        if (custom.RollerChain is not null || custom.HasCustomDistances)
+        {
+            try
+            {
+                // Resolve legacy '*' against the original numeric pitch before moving the chain.
+                var prepared = ModelRules.Validate([values])[0];
+                var plan = new MachiningPlan(prepared);
+                values[3] = MachiningList.Display(plan.Distances.Select(x => (double?)x));
+                custom = custom with { RollerChain = null, RollerDistances = null };
+            }
+            catch (InvalidDataException)
+            {
+                // Surface invalid imported chains for correction rather than hiding them in JSON.
+                var segments = custom.RollerChain ?? custom.RollerDistances!;
+                values[3] = MachiningList.Display(segments);
+                custom = custom with { RollerChain = null, RollerDistances = null };
+            }
+        }
+        if (custom.RollerDiameters is { Length: > 0 } diameters)
+        {
+            values[2] = diameters.Length == 1 ? diameters[0].ToString("R", CultureInfo.InvariantCulture) + "*1" : MachiningList.Display(diameters.Select(x => (double?)x));
+            custom = custom with { RollerDiameters = null };
+        }
+        values[^1] = custom.Write();
+        table.Rows.Add(values.Select((value,i)=>ModelRules.Flags.Contains(ModelRules.Columns[i])?(object)(value=="1"):value).ToArray());
+    }
+
+    static string[] NormalizeRollerCells(string[] cells)
+    {
+        var custom = CustomMachining.Read(cells[^1]);
+        bool IsChain(string text) => text.IndexOfAny([',', '，', '、', '*', '×', '＊']) >= 0;
+        if (IsChain(cells[2]))
+        {
+            var diameters = MachiningList.Read(cells[2], "辊孔直径");
+            custom = custom with { RollerDiameters = diameters };
+            cells[2] = diameters[0].ToString("R", CultureInfo.InvariantCulture);
+        }
+        if (IsChain(cells[3]))
+        {
+            var chain = MachiningList.ReadChain(cells[3]);
+            custom = custom with { RollerChain = chain, RollerDistances = null };
+            cells[3] = ModelRules.DefaultRow()[3];
+        }
+        cells[^1] = custom.Write();
+        return cells;
+    }
     void CommitRows(){grid.CommitEdit(DataGridEditingUnit.Cell,true);grid.CommitEdit(DataGridEditingUnit.Row,true);}
-    List<string[]> GetRows()
+    List<string[]> GetRawRows()
     {
         CommitRows();return table.Rows.Cast<DataRow>().Where(r=>r.RowState!=DataRowState.Deleted).Select(r=>ModelRules.Columns.Select(c=>
             ModelRules.Flags.Contains(c)?(r[c] is true?"1":"0"):Convert.ToString(r[c],CultureInfo.InvariantCulture)?.Trim()??"").ToArray()).ToList();
     }
+    List<string[]> GetRows() => GetRawRows().Select(NormalizeRollerCells).ToList();
     void Guard(Action action){try{CommitRows();action();}catch(Exception ex){ShowError(ex.Message);}}
     void ImportCsv(object sender,RoutedEventArgs e)=>Guard(()=>
     {
@@ -187,7 +336,7 @@ public partial class MainWindow : Window
     });
     void AddRowClick(object sender, RoutedEventArgs e) => Guard(() => RunUndoable(() =>
     {
-        var rows = GetRows();
+        var rows = GetRawRows();
         var used = rows.Select(r => r[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int sequence = rows.Count + 1;
         while (used.Contains(sequence.ToString(CultureInfo.InvariantCulture))) sequence++;
@@ -224,13 +373,20 @@ public partial class MainWindow : Window
     {
         if (data == null || table.Rows.IndexOf(data) < 0)
             throw new InvalidDataException("请先选择要编辑的辊密封。");
-        var cells = GetRows()[table.Rows.IndexOf(data)];
+        var cells = NormalizeRollerCells(GetRawRows()[table.Rows.IndexOf(data)]);
         var current = CustomMachining.Read(cells[^1]);
         cells[^1] = "";
         var prepared = ModelRules.Validate([cells])[0];
         var editor = new MachiningWindow(prepared, current, this);
         if (editor.ShowDialog() == true)
-            RunUndoable(() => data[CustomMachining.Column] = editor.ValueOnSave.Write());
+            RunUndoable(() =>
+            {
+                var original = CustomMachining.Read(Convert.ToString(data[CustomMachining.Column]) ?? "");
+                data[CustomMachining.Column] = (editor.ValueOnSave with
+                {
+                    RollerChain = original.RollerChain, RollerDistances = original.RollerDistances, RollerDiameters = original.RollerDiameters
+                }).Write();
+            });
     }
     void DeleteSelected(object sender,RoutedEventArgs e)=>Guard(()=>RunUndoable(()=>{foreach(var row in GetSelectedRows())table.Rows.Remove(row);}));
     void CheckRows(object sender,RoutedEventArgs e)=>Guard(()=>SetStatus($"{ModelRules.Validate(GetRows()).Count} 行参数检查通过"));
@@ -289,7 +445,7 @@ public partial class MainWindow : Window
     void SetRunning(bool running)
     {
         Metadata.IsEnabled=!running;Tools.IsEnabled=!running;Info.IsEnabled=!running;Choices.IsEnabled=!running;grid.IsReadOnly=running;
-        run.IsEnabled=!running;runDxf.IsEnabled=!running;preview.IsEnabled=!running;stop.IsEnabled=running;ScheduleFillHandleUpdate();
+        run.IsEnabled=!running;runDxf.IsEnabled=!running;stepDrawing.IsEnabled=!running;preview.IsEnabled=!running;stop.IsEnabled=running;ScheduleFillHandleUpdate();
     }
     static string DescribeException(Exception ex)
     {
@@ -458,6 +614,45 @@ public partial class MainWindow : Window
             item.Row[CustomMachining.Column] = saved;
             FindVisualChild<ScrollViewer>(grid, _ => true)?.ScrollToHorizontalOffset(0);
         }
+    }
+
+    internal void VerifyInlineParameterUi()
+    {
+        var saved = CaptureTableSnapshot();
+        try
+        {
+            table.Rows.Clear();
+            AddRow(ModelRules.DefaultRow());
+            table.Rows[0]["子头"] = false;
+            table.Rows[0]["母槽"] = false;
+            UpdateOptionalColumns();
+            foreach (string name in new[] { "斜边Y", "斜边Z", "子头宽", "子头突出", "母槽宽", "母槽深" })
+                if (grid.Columns[Array.IndexOf(ModelRules.Columns, name)].Visibility != Visibility.Collapsed)
+                    throw new InvalidOperationException("关闭特征后尺寸列仍可见：" + name);
+            table.Rows[0]["子头宽"] = "35";
+            table.Rows[0]["子头"] = true;
+            UpdateOptionalColumns();
+            if (grid.Columns[14].Visibility != Visibility.Visible || Convert.ToString(table.Rows[0]["子头宽"]) != "35")
+                throw new InvalidOperationException("重新打开特征未恢复尺寸列或数据。");
+            table.Rows[0]["孔距"] = "60,120*4,60";
+            table.Rows[0]["孔径"] = "90*2,85,90*2";
+            UpdateOptionalColumns();
+            var normalized = GetRows()[0];
+            var prepared = ModelRules.Validate([normalized])[0];
+            var plan = new MachiningPlan(prepared);
+            if (plan.RollerCenters.Length != 5 || plan.RollerDiameters[2] != 85 || plan.Length != 600)
+                throw new InvalidOperationException("主表辊孔尺寸链未正确传递到加工模型。");
+            double expanded = grid.Columns[3].Width.Value;
+            table.Rows[0]["孔距"] = "120";
+            UpdateOptionalColumns();
+            if (grid.Columns[3].Width.Value >= expanded)
+                throw new InvalidOperationException("孔距列宽未随内容缩小。");
+            table.Rows.Clear();
+            AddRow(normalized);
+            if (!Convert.ToString(table.Rows[0]["孔距"])!.Contains(",") || !Convert.ToString(table.Rows[0]["孔径"])!.Contains(","))
+                throw new InvalidOperationException("旧格式 CSV 尺寸链未迁移至主表。");
+        }
+        finally { RestoreTableSnapshot(saved); UpdateOptionalColumns(); InitializeUndoRedo(); }
     }
 
     internal void VerifyUi()

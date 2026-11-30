@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
 using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -145,14 +147,12 @@ internal sealed class MachiningWindow : Window
         if (segments is { Length: > 0 }) rollerChain.Text = MachiningList.Display(segments);
         if (current.RollerDiameters is { } diameters) rollerDiameters.Text = Join(diameters);
         if (current.RollerOffsets is { } offsets) rollerOffsets.Text = Join(offsets);
-        pane.Children.Add(Field("辊孔孔距链（mm）", rollerChain));
-        pane.Children.Add(Hint("按左端距、各相邻孔中心距、右端距填写。例：60,120*2,130*3,60。两端 0 表示圆心在端面，负数表示圆心在端面外。单独填 * 可沿用该段标准值。"));
-        pane.Children.Add(Field("辊孔直径（mm）", rollerDiameters));
-        pane.Children.Add(Hint("可填一个共用直径，或按孔逐项填写，例如 90*2,85,90*3。留空用主表孔径。"));
+        pane.Children.Add(SectionTitle("辊孔圆心位置"));
+        pane.Children.Add(Hint("孔距链与孔径在主界面直接编辑；此处仅设置圆心上下偏移。"));
         pane.Children.Add(Field("圆心上下偏移（mm）", rollerOffsets));
-        pane.Children.Add(Hint("以基体上表面为 0，向上为正，向下为负。可填一个共用值或逐孔填写，例如 0*2,-5,0*3。留空为 0。"));
-        foreach (var input in new[] { rollerChain, rollerDiameters, rollerOffsets })
-            input.TextChanged += (_, _) => QueuePreview();
+        rollerOffsets.ToolTip = "以基体上表面为 0；向上为正，向下为负。例如 0*2,-5,0*3。留空为 0。";
+        pane.Children.Add(Hint("向上为正，向下为负；留空为 0。"));
+        rollerOffsets.TextChanged += (_, _) => QueuePreview();
         tabs.Items.Add(new TabItem { Header = "非标辊孔", Content = Scroll(pane) });
     }
 
@@ -164,8 +164,36 @@ internal sealed class MachiningWindow : Window
         foreach (string key in new[] { "A", "B", "C", "D" }) TextColumn(cutGrid, key.ToLowerInvariant(), key, 65);
         TextColumn(cutGrid, "切深", nameof(CutRow.Depth), 70);
         ChoiceColumn(cutGrid, "起切面", nameof(CutRow.Start), ["本侧", "对侧"], 72);
-        ChoiceColumn(cutGrid, "旋转", nameof(CutRow.Rotation), ["0", "90", "180", "270"], 68);
-        cutGrid.Columns.Add(new DataGridCheckBoxColumn { Header = "镜像", Binding = new Binding(nameof(CutRow.Mirror)), Width = 60 });
+        var rotate = new FrameworkElementFactory(typeof(Button));
+        rotate.SetBinding(ContentControl.ContentProperty, new Binding(nameof(CutRow.Rotation)) { StringFormat = "↻ {0}°" });
+        rotate.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 1, 2, 1));
+        rotate.SetValue(FrameworkElement.ToolTipProperty, "每次逆时针旋转 90°");
+        rotate.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((sender, _) =>
+        {
+            if (sender is Button button && button.DataContext is CutRow cut)
+            {
+                cutGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+                cut.Rotation = ((Integer(cut.Rotation, "旋转") + 90) % 360).ToString(CultureInfo.InvariantCulture);
+                button.GetBindingExpression(ContentControl.ContentProperty)?.UpdateTarget();
+                QueuePreview();
+            }
+        }));
+        cutGrid.Columns.Add(new DataGridTemplateColumn { Header = "旋转", CellTemplate = new DataTemplate { VisualTree = rotate }, Width = 78 });
+        var mirror = new FrameworkElementFactory(typeof(Button));
+        mirror.SetBinding(ContentControl.ContentProperty, new Binding(nameof(CutRow.Mirror)) { Converter = new MirrorLabel() });
+        mirror.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 1, 2, 1));
+        mirror.SetValue(FrameworkElement.ToolTipProperty, "切换水平镜像");
+        mirror.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((sender, _) =>
+        {
+            if (sender is Button button && button.DataContext is CutRow cut)
+            {
+                cutGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+                cut.Mirror = !cut.Mirror;
+                button.GetBindingExpression(ContentControl.ContentProperty)?.UpdateTarget();
+                QueuePreview();
+            }
+        }));
+        cutGrid.Columns.Add(new DataGridTemplateColumn { Header = "镜像", CellTemplate = new DataTemplate { VisualTree = mirror }, Width = 72 });
         var (_, _, thickness) = standard.Size(face);
         var pane = new StackPanel();
         var sketch = previews[face] = new Schematic();
@@ -176,10 +204,9 @@ internal sealed class MachiningWindow : Window
         {
             var summary = defaultPositions[face] = new TextBlock { TextWrapping = TextWrapping.Wrap };
             pane.Children.Add(Hint(summary));
-            pane.Children.Add(HoleEditor(face, current));
+            pane.Children.Add(new Expander { Header = "打孔 / 孔组", IsExpanded = true, Content = HoleEditor(face, current), Margin = new(0, 4, 0, 6) });
         }
 
-        pane.Children.Add(SectionTitle("异形切"));
         var cutPanel = Section(cutGrid, "添加切口",
             () =>
             {
@@ -196,7 +223,7 @@ internal sealed class MachiningWindow : Window
         cutRows.CollectionChanged += (_, _) => QueuePreview();
         cutGrid.CellEditEnding += (_, _) => QueuePreview();
         cutGrid.CurrentCellChanged += (_, _) => QueuePreview();
-        pane.Children.Add(cutPanel);
+        pane.Children.Add(new Expander { Header = "异形切 / 切口", IsExpanded = true, Content = cutPanel, Margin = new(0, 4, 0, 6) });
         tabs.Items.Add(new TabItem { Header = CustomMachining.FaceName(face), Content = Scroll(pane) });
     }
 
@@ -205,9 +232,8 @@ internal sealed class MachiningWindow : Window
         var rows = holes[face] = new((current.Holes ?? []).Where(x => x.Face == face).Select(HoleRow.From));
         var groups = new ComboBox { MinWidth = 105, Margin = new(0, 0, 8, 0) };
         var form = new StackPanel();
-        var pane = new StackPanel { Margin = new(0, 0, 0, 12) };
+        var pane = new StackPanel { Margin = new(8, 4, 8, 8) };
         var toolbar = new WrapPanel { Margin = new(0, 0, 0, 6) };
-        pane.Children.Add(SectionTitle("打孔"));
         pane.Children.Add(toolbar);
         pane.Children.Add(form);
         toolbar.Children.Add(groups);
@@ -243,9 +269,9 @@ internal sealed class MachiningWindow : Window
             var kind = new ComboBox { ItemsSource = CustomMachining.HoleNames, SelectedItem = selected.Kind };
             form.Children.Add(Field("孔型", kind));
             AddInput("水平位置 / 间距（mm）", selected.Horizontal, v => selected.Horizontal = v);
-            form.Children.Add(Hint("留空按辊孔中点排布。65,150,130 表示首孔离左端 65，后两段中心距为 150、130。可用 150*3 重复间距。"));
+            form.Children[form.Children.Count - 1].SetValue(FrameworkElement.ToolTipProperty, "留空按辊孔中点排布。65,150,130 表示首孔离左端 65，后两段中心距为 150、130。可用 150*3 重复间距。");
             AddInput("通孔直径（mm）", selected.Diameters, v => selected.Diameters = v);
-            form.Children.Add(Hint("填写 8,10,8 对应三个孔径。8*3 表示连续三个 Ø8。只填一个值时，各孔用同一直径。每一竖排沿用该顺序。"));
+            form.Children[form.Children.Count - 1].SetValue(FrameworkElement.ToolTipProperty, "填写 8,10,8 对应三个孔径。8*3 表示连续三个 Ø8。只填一个值时，各孔用同一直径。");
             AddInput("首排离下边（mm）", selected.Bottom, v => selected.Bottom = v);
             AddInput("竖排行数", selected.Rows, v => selected.Rows = v);
             var pitch = AddInput("竖排中心距（mm）", selected.VerticalPitch, v => selected.VerticalPitch = v);
@@ -332,18 +358,29 @@ internal sealed class MachiningWindow : Window
         var grid = new DataGrid
         {
             ItemsSource = source, AutoGenerateColumns = false, CanUserAddRows = false, CanUserDeleteRows = false,
-            CanUserReorderColumns = false, CanUserSortColumns = false, GridLinesVisibility = DataGridGridLinesVisibility.All,
+            CanUserReorderColumns = false, CanUserSortColumns = false, GridLinesVisibility = DataGridGridLinesVisibility.Horizontal, AlternationCount = 2,
             HeadersVisibility = DataGridHeadersVisibility.Column, SelectionMode = DataGridSelectionMode.Single,
-            RowHeight = 34, ColumnHeaderHeight = 34, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            RowHeight = 32, ColumnHeaderHeight = 34, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
+        if (Owner is MainWindow main && main.FindName("grid") is DataGrid sourceGrid)
+        {
+            grid.CellStyle = sourceGrid.CellStyle;
+            grid.RowStyle = sourceGrid.RowStyle;
+            var header = new Style(typeof(DataGridColumnHeader));
+            header.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+            header.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
+            foreach (var property in new[] { Control.BackgroundProperty, Control.ForegroundProperty, Control.BorderBrushProperty })
+                header.Setters.Add(new Setter(property, new Binding(property.Name) { Source = grid }));
+            grid.ColumnHeaderStyle = header;
+        }
         grids.Add(grid);
         return grid;
     }
 
     static FrameworkElement Section(DataGrid grid, string addText, Action add, Action remove, string hint)
     {
-        var layout = new DockPanel();
+        var layout = new DockPanel { Margin = new(8, 4, 8, 8) };
         var toolbar = new WrapPanel { Margin = new(0, 0, 0, 6) };
         toolbar.Children.Add(Button(addText, add));
         toolbar.Children.Add(Button("删除选中", remove));
@@ -370,11 +407,23 @@ internal sealed class MachiningWindow : Window
             Width = width, IsReadOnly = readOnly
         });
 
-    static void ChoiceColumn(DataGrid grid, string title, string field, string[] choices, double width) =>
-        grid.Columns.Add(new DataGridComboBoxColumn
-        {
-            Header = title, ItemsSource = choices, SelectedItemBinding = new Binding(field), Width = width
-        });
+    void ChoiceColumn(DataGrid grid, string title, string field, string[] choices, double width)
+    {
+        // Always render a real ComboBox: no preliminary DataGrid edit click.
+        var combo = new FrameworkElementFactory(typeof(ComboBox));
+        combo.SetValue(ItemsControl.ItemsSourceProperty, choices);
+        combo.SetBinding(Selector.SelectedItemProperty, new Binding(field) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
+        combo.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 1, 2, 1));
+        combo.SetValue(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center);
+        combo.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((_, _) => QueuePreview()));
+        grid.Columns.Add(new DataGridTemplateColumn { Header = title, CellTemplate = new DataTemplate { VisualTree = combo }, Width = width });
+    }
+
+    sealed class MirrorLabel : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value is true ? "已镜像" : "镜像";
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+    }
 
     sealed class Schematic : FrameworkElement
     {
@@ -383,6 +432,7 @@ internal sealed class MachiningWindow : Window
         public MachiningFace Face { get; set; }
         public (double X, double Offset, double Radius)[] Rollers { get; set; } = [];
         public List<Point2[]> Cuts { get; } = [];
+        public List<(string Label, Point2 A, Point2 B)> CutLabels { get; } = [];
         public List<(HoleArray Hole, DrillPoint Point)> Holes { get; } = [];
 
         protected override void OnRender(DrawingContext context)
@@ -435,6 +485,22 @@ internal sealed class MachiningWindow : Window
                 context.DrawLine(accent, new(center.X, center.Y - 2), new(center.X, center.Y + 2));
             }
             context.Pop();
+            foreach (var (label, a, b) in CutLabels)
+            {
+                var p = Local(a.X, a.Y);
+                var q = Local(b.X, b.Y);
+                if ((q-p).Length < .01) continue;
+                bool horizontal = Math.Abs(p.Y-q.Y) < .01;
+                Vector offset = horizontal ? new(0, -10) : new(-12, 0);
+                var p1 = p+offset; var q1 = q+offset;
+                context.DrawLine(accent, p, p1);
+                context.DrawLine(accent, q, q1);
+                context.DrawLine(accent, p1, q1);
+                var text = new FormattedText(label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    new Typeface("Segoe UI"), 12, Resource("TabUnselectedForegroundBrush"), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                var center = new Point((p1.X+q1.X)/2, (p1.Y+q1.Y)/2);
+                context.DrawText(text, new Point(center.X-text.Width/2, center.Y-text.Height-2));
+            }
             if (Face == MachiningFace.Front)
                 foreach (var (center, offset, _) in Rollers)
                 {
@@ -506,13 +572,19 @@ internal sealed class MachiningWindow : Window
             sketch.Face = face;
             sketch.Rollers = rollers;
             sketch.Cuts.Clear();
+            sketch.CutLabels.Clear();
             sketch.Holes.Clear();
             if (sketch != rollerPreview)
             {
                 string? error = rollerError;
                 foreach (var cut in cuts[face])
                 {
-                    try { sketch.Cuts.Add(MachiningPlan.CutPolygon(sketch.FaceWidth, sketch.FaceHeight, cut.Read())); }
+                    try
+                    {
+                        var profile = cut.Read();
+                        sketch.Cuts.Add(MachiningPlan.CutPolygon(sketch.FaceWidth, sketch.FaceHeight, profile));
+                        sketch.CutLabels.AddRange(MachiningPlan.CutDimensions(sketch.FaceWidth, sketch.FaceHeight, profile));
+                    }
                     catch (InvalidDataException ex) { error ??= ex.Message; }
                 }
                 if (holes.TryGetValue(face, out var groups))
