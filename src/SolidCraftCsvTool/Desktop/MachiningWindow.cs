@@ -164,13 +164,36 @@ internal sealed class MachiningWindow : Window
         foreach (string key in new[] { "A", "B", "C", "D" }) TextColumn(cutGrid, key.ToLowerInvariant(), key, 65);
         TextColumn(cutGrid, "切深", nameof(CutRow.Depth), 70);
         ChoiceColumn(cutGrid, "起切面", nameof(CutRow.Start), ["本侧", "对侧"], 72);
-        ChoiceColumn(cutGrid, "旋转", nameof(CutRow.Rotation), ["0", "90", "180", "270"], 68);
-        var check = new FrameworkElementFactory(typeof(CheckBox));
-        check.SetBinding(ToggleButton.IsCheckedProperty, new Binding(nameof(CutRow.Mirror)) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
-        check.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        check.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        check.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => QueuePreview()));
-        cutGrid.Columns.Add(new DataGridTemplateColumn { Header = "镜像", CellTemplate = new DataTemplate { VisualTree = check }, Width = 60 });
+        var rotate = new FrameworkElementFactory(typeof(Button));
+        rotate.SetBinding(ContentControl.ContentProperty, new Binding(nameof(CutRow.Rotation)) { StringFormat = "↻ {0}°" });
+        rotate.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 1, 2, 1));
+        rotate.SetValue(FrameworkElement.ToolTipProperty, "每次逆时针旋转 90°");
+        rotate.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((sender, _) =>
+        {
+            if (sender is Button button && button.DataContext is CutRow cut)
+            {
+                cutGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+                cut.Rotation = ((Integer(cut.Rotation, "旋转") + 90) % 360).ToString(CultureInfo.InvariantCulture);
+                button.GetBindingExpression(ContentControl.ContentProperty)?.UpdateTarget();
+                QueuePreview();
+            }
+        }));
+        cutGrid.Columns.Add(new DataGridTemplateColumn { Header = "旋转", CellTemplate = new DataTemplate { VisualTree = rotate }, Width = 78 });
+        var mirror = new FrameworkElementFactory(typeof(Button));
+        mirror.SetBinding(ContentControl.ContentProperty, new Binding(nameof(CutRow.Mirror)) { Converter = new MirrorLabel() });
+        mirror.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 1, 2, 1));
+        mirror.SetValue(FrameworkElement.ToolTipProperty, "切换水平镜像");
+        mirror.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((sender, _) =>
+        {
+            if (sender is Button button && button.DataContext is CutRow cut)
+            {
+                cutGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+                cut.Mirror = !cut.Mirror;
+                button.GetBindingExpression(ContentControl.ContentProperty)?.UpdateTarget();
+                QueuePreview();
+            }
+        }));
+        cutGrid.Columns.Add(new DataGridTemplateColumn { Header = "镜像", CellTemplate = new DataTemplate { VisualTree = mirror }, Width = 72 });
         var (_, _, thickness) = standard.Size(face);
         var pane = new StackPanel();
         var sketch = previews[face] = new Schematic();
@@ -396,6 +419,12 @@ internal sealed class MachiningWindow : Window
         grid.Columns.Add(new DataGridTemplateColumn { Header = title, CellTemplate = new DataTemplate { VisualTree = combo }, Width = width });
     }
 
+    sealed class MirrorLabel : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value is true ? "已镜像" : "镜像";
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+    }
+
     sealed class Schematic : FrameworkElement
     {
         public double FaceWidth { get; set; } = 1;
@@ -403,6 +432,7 @@ internal sealed class MachiningWindow : Window
         public MachiningFace Face { get; set; }
         public (double X, double Offset, double Radius)[] Rollers { get; set; } = [];
         public List<Point2[]> Cuts { get; } = [];
+        public List<(string Label, Point2 A, Point2 B)> CutLabels { get; } = [];
         public List<(HoleArray Hole, DrillPoint Point)> Holes { get; } = [];
 
         protected override void OnRender(DrawingContext context)
@@ -455,6 +485,22 @@ internal sealed class MachiningWindow : Window
                 context.DrawLine(accent, new(center.X, center.Y - 2), new(center.X, center.Y + 2));
             }
             context.Pop();
+            foreach (var (label, a, b) in CutLabels)
+            {
+                var p = Local(a.X, a.Y);
+                var q = Local(b.X, b.Y);
+                if ((q-p).Length < .01) continue;
+                bool horizontal = Math.Abs(p.Y-q.Y) < .01;
+                Vector offset = horizontal ? new(0, -10) : new(-12, 0);
+                var p1 = p+offset; var q1 = q+offset;
+                context.DrawLine(accent, p, p1);
+                context.DrawLine(accent, q, q1);
+                context.DrawLine(accent, p1, q1);
+                var text = new FormattedText(label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    new Typeface("Segoe UI"), 12, Resource("TabUnselectedForegroundBrush"), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                var center = new Point((p1.X+q1.X)/2, (p1.Y+q1.Y)/2);
+                context.DrawText(text, new Point(center.X-text.Width/2, center.Y-text.Height-2));
+            }
             if (Face == MachiningFace.Front)
                 foreach (var (center, offset, _) in Rollers)
                 {
@@ -526,13 +572,19 @@ internal sealed class MachiningWindow : Window
             sketch.Face = face;
             sketch.Rollers = rollers;
             sketch.Cuts.Clear();
+            sketch.CutLabels.Clear();
             sketch.Holes.Clear();
             if (sketch != rollerPreview)
             {
                 string? error = rollerError;
                 foreach (var cut in cuts[face])
                 {
-                    try { sketch.Cuts.Add(MachiningPlan.CutPolygon(sketch.FaceWidth, sketch.FaceHeight, cut.Read())); }
+                    try
+                    {
+                        var profile = cut.Read();
+                        sketch.Cuts.Add(MachiningPlan.CutPolygon(sketch.FaceWidth, sketch.FaceHeight, profile));
+                        sketch.CutLabels.AddRange(MachiningPlan.CutDimensions(sketch.FaceWidth, sketch.FaceHeight, profile));
+                    }
                     catch (InvalidDataException ex) { error ??= ex.Message; }
                 }
                 if (holes.TryGetValue(face, out var groups))
