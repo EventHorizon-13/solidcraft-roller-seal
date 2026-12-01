@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace SolidCraftCsvTool;
 
-public sealed record ExportOptions(List<PreparedRow> Rows, string Template, string Output, int Port, double Gap, bool Combined, bool Overwrite, string? DateStamp=null, string? CombinedFileName=null, bool ExportCsv=false, IReadOnlyList<string[]>? CsvRows=null, bool ExportStep=true, DrawingOptions? Drawing=null, bool ExportPdf=false);
+public sealed record ExportOptions(List<PreparedRow> Rows, string Template, string Output, int Port, double Gap, bool Combined, bool Overwrite, string? DateStamp=null, string? CombinedFileName=null, bool ExportCsv=false, IReadOnlyList<string[]>? CsvRows=null, bool ExportStep=true, DrawingOptions? Drawing=null, bool ExportPdf=false, bool ExportDxf=true, bool ExportNative=true, string? CsvFileName=null, bool ReuseTaskCsv=false);
 public sealed record ExportProgress(string Message, int Completed = 0, bool Log = true);
 
 public static class Exporter
@@ -25,9 +25,9 @@ public static class Exporter
     {
         string stamp=options.DateStamp??OutputNames.Stamp;
         string combinedName=OutputNames.FileName(options.CombinedFileName,".step",stamp);
-        string csvName=OutputNames.DefaultBase(stamp)+".csv";
+        string csvName=string.IsNullOrWhiteSpace(options.CsvFileName)?OutputNames.DefaultBase(stamp)+".csv":OutputNames.FileName(options.CsvFileName,".csv",stamp);
         if(options.Combined&&!options.ExportStep)throw new InvalidDataException("生成组合 STEP 时必须启用单件 STEP 导出。");
-        if(options.Drawing!=null)StepDrawingExporter.ValidateOutputTargets(options.Output,options.Drawing,options.ExportPdf);
+        if(options.Drawing!=null)StepDrawingExporter.ValidateOutputTargets(options.Output,options.Drawing,options.ExportPdf,options.ExportDxf);
         else if(options.ExportPdf)throw new InvalidDataException("导出 PDF 时必须提供加工图设置。");
         if(options.Combined&&options.Rows.Any(row=>(OutputNames.Part(row.Name,stamp)+".step").Equals(combinedName,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("组合 STEP 名不能与单件 STEP 名相同。");
@@ -38,11 +38,11 @@ public static class Exporter
         bool success = false;
         try
         {
-            string[] targets = options.Rows.Select(row => Path.Combine(options.Output, OutputNames.Part(row.Name,stamp) + ".solidcraft"))
+            string[] targets = (options.ExportNative ? options.Rows.Select(row => Path.Combine(options.Output, OutputNames.Part(row.Name,stamp) + ".solidcraft")) : Array.Empty<string>())
                 .Concat(options.ExportStep ? options.Rows.Select(row => Path.Combine(options.Output, OutputNames.Part(row.Name,stamp) + ".step")) : Array.Empty<string>())
                 .Concat(options.Combined ? [Path.Combine(options.Output, combinedName)] : Array.Empty<string>())
-                .Concat(options.ExportCsv ? [Path.Combine(options.Output,csvName)] : Array.Empty<string>())
-                .Concat(options.Drawing!=null ? [Path.Combine(options.Output,options.Drawing.ResolvedFileName)] : Array.Empty<string>())
+                .Concat(options.ExportCsv && !options.ReuseTaskCsv ? [Path.Combine(options.Output,csvName)] : Array.Empty<string>())
+                .Concat(options.Drawing!=null && options.ExportDxf ? [Path.Combine(options.Output,options.Drawing.ResolvedFileName)] : Array.Empty<string>())
                 .Concat(options.Drawing!=null&&options.ExportPdf ? [Path.Combine(options.Output,Path.ChangeExtension(options.Drawing.ResolvedFileName,".pdf"))] : Array.Empty<string>()).ToArray();
             if (preview == null && !options.Overwrite && targets.Any(File.Exists)) throw new IOException("已有同名输出，请更换输出目录，或勾选“覆盖已有文件”。");
             if (preview == null) Directory.CreateDirectory(options.Output);
@@ -126,13 +126,13 @@ public static class Exporter
                 Bounds? bounds = options.Combined ? ModelRules.ReadBounds(info) : null;
                 cancellation.ThrowIfCancellationRequested();
                 string native = Path.Combine(work, OutputNames.Part(row.Name,stamp) + ".solidcraft"), step = Path.Combine(work, OutputNames.Part(row.Name,stamp) + ".step");
-                await client.ExecuteAsync("file.save_as", new { path = native, format = "container", cache = true, preview = true });
+                if(options.ExportNative)await client.ExecuteAsync("file.save_as", new { path = native, format = "container", cache = true, preview = true });
                 if(options.Drawing!=null)drawingPages.Add(await StepDrawingExporter.CaptureCurrentAsync(client,work,completed,row.Name,progress,cancellation,row.Machining,machining));
                 if(options.ExportStep)await client.ExecuteAsync("file.export", new { path = step, format = "step" });
-                PublishFile(native, Path.Combine(options.Output, Path.GetFileName(native)), options.Overwrite);
+                if(options.ExportNative)PublishFile(native, Path.Combine(options.Output, Path.GetFileName(native)), options.Overwrite);
                 if(options.ExportStep)PublishFile(step, Path.Combine(options.Output, Path.GetFileName(step)), options.Overwrite);
                 completed++;
-                progress.Report(new(options.ExportStep ? $"已导出 {row.Name}：SolidCraft + STEP" : $"已导出 {row.Name}：SolidCraft（跳过 STEP 中间文件）", completed));
+                progress.Report(new(options.ExportStep ? $"已导出 {row.Name}：STEP" : $"已完成 {row.Name} 的加工图数据", completed));
                 if (bounds != null) pieces.Add((row, step, bounds));
             }
             if (options.Combined)
@@ -166,13 +166,13 @@ public static class Exporter
                 progress.Report(new("组合 STEP 已导出，实体数量一致且相交检查通过。", completed));
             }
             if(options.Drawing!=null)
-                await StepDrawingExporter.WritePagesAsync(drawingPages,options.Output,work,progress,cancellation,options.Drawing,options.ExportPdf);
+                await StepDrawingExporter.WritePagesAsync(drawingPages,options.Output,work,progress,cancellation,options.Drawing,options.ExportPdf,options.ExportDxf);
             if(options.ExportCsv)
             {
                 var csvRows=snapshotRows;
                 string stagedCsv=Path.Combine(work,csvName);CsvFiles.Write(stagedCsv,csvRows);
-                PublishFile(stagedCsv,Path.Combine(options.Output,csvName),options.Overwrite);
-                progress.Report(new("当前任务 CSV 已保存："+csvName,completed));
+                string csvTarget=PublishTaskCsv(stagedCsv,Path.Combine(options.Output,csvName),options.Overwrite,options.ReuseTaskCsv);
+                progress.Report(new("当前任务 CSV 已保存："+Path.GetFileName(csvTarget),completed));
             }
             success = true;
         }
@@ -191,6 +191,34 @@ public static class Exporter
     {
         if (value.ValueKind == JsonValueKind.Number) return value.TryGetDouble(out number) && double.IsFinite(number);
         return double.TryParse(value.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out number) && double.IsFinite(number);
+    }
+
+    internal static string PublishTaskCsv(string source, string destination, bool overwrite, bool reuse)
+    {
+        if (!reuse || overwrite)
+        {
+            PublishFile(source,destination,overwrite);
+            return destination;
+        }
+        // Repeated DXF/PDF exports share identical task data; changed data never overwrites an existing CSV.
+        byte[] contents=File.ReadAllBytes(source);
+        string candidate=destination;
+        for(int suffix=2;;suffix++)
+        {
+            if(File.Exists(candidate))
+            {
+                if(File.ReadAllBytes(candidate).SequenceEqual(contents))return candidate;
+            }
+            else
+            {
+                try { PublishFile(source,candidate,false); return candidate; }
+                catch(IOException) when(File.Exists(candidate))
+                {
+                    if(File.ReadAllBytes(candidate).SequenceEqual(contents))return candidate;
+                }
+            }
+            candidate=Path.Combine(Path.GetDirectoryName(destination)!,Path.GetFileNameWithoutExtension(destination)+"_"+suffix+".csv");
+        }
     }
 
     static void PublishFile(string source, string destination, bool overwrite)

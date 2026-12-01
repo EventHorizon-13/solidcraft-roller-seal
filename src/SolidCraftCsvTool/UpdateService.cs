@@ -63,19 +63,23 @@ internal static class UpdateService
         }
     }
 
-    internal static async Task<AppRelease> GetLatestAsync(HttpClient client, UpdateTarget target, CancellationToken token = default)
+    internal static async Task<AppRelease> GetLatestAsync(HttpClient client, UpdateTarget target, CancellationToken token = default, Version? currentVersion = null)
     {
+        currentVersion ??= Version.Parse(AppBuildInfo.Version);
+        AppRelease? publicRelease = null;
         try
         {
-            var release = await FromPublicReleaseAsync(client, target, token);
-            if (release != null) return release;
+            publicRelease = await FromPublicReleaseAsync(client, target, token);
+            // A newer public tag is sufficient to offer an update; an equal or older
+            // redirect may be cached and must never short-circuit the release-list check.
+            if (publicRelease != null && publicRelease.Version > currentVersion) return publicRelease;
         }
         catch (HttpRequestException)
         {
             // The REST feed can still identify the desktop release if the public page is unavailable.
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesApi);
+        using var request = FreshRequest(HttpMethod.Get, ReleasesApi);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
@@ -83,13 +87,28 @@ internal static class UpdateService
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(token);
         using var json = await JsonDocument.ParseAsync(stream, cancellationToken: token);
-        return FindLatest(json.RootElement, target, ReleasesUrl) ??
+        var listed = FindLatest(json.RootElement, target, ReleasesUrl) ??
             throw new InvalidDataException("没有找到适用于当前平台的正式发布。");
+        if (listed.Version < currentVersion)
+            throw new IOException($"服务器返回旧版本 v{listed.Version}，无法确认是否已有新版本。请打开发布页查看。");
+        return listed;
+    }
+
+    static HttpRequestMessage FreshRequest(HttpMethod method, Uri uri)
+    {
+        var builder = new UriBuilder(uri);
+        string query = builder.Query.TrimStart('?');
+        builder.Query = (query.Length == 0 ? "" : query + "&") + "_check=" + Guid.NewGuid().ToString("N");
+        var request = new HttpRequestMessage(method, builder.Uri);
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true, MaxAge = TimeSpan.Zero };
+        request.Headers.Pragma.ParseAdd("no-cache");
+        return request;
     }
 
     static async Task<AppRelease?> FromPublicReleaseAsync(HttpClient client, UpdateTarget target, CancellationToken token)
     {
-        using var page = await client.GetAsync(PublicLatestPage, HttpCompletionOption.ResponseHeadersRead, token);
+        using var request = FreshRequest(HttpMethod.Get, PublicLatestPage);
+        using var page = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         string prefix = ReleasesPage.AbsolutePath + "/tag/";
         // GitHub redirects /latest to a published, non-prerelease tag page.
         // Accept only redirects within this repository and desktop release tags.
@@ -115,6 +134,7 @@ internal static class UpdateService
     internal static AppRelease? FindLatest(JsonElement root,UpdateTarget target,string fallbackPage)
     {
         if(root.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("GitHub 发布列表格式不正确。");
+        AppRelease? latest = null;
         foreach(var release in root.EnumerateArray())
         {
             if(release.TryGetProperty("draft",out var draft)&&draft.ValueKind==JsonValueKind.True)continue;
@@ -133,9 +153,10 @@ internal static class UpdateService
             string url=asset.GetProperty("browser_download_url").GetString()??throw new InvalidDataException("当前平台安装包链接为空。");
             long bytes=asset.GetProperty("size").GetInt64();
             if(bytes<=0||bytes>MaxPackageBytes)throw new InvalidDataException("当前平台安装包大小超出安全范围。");
-            return new(version,tag,page,new Uri(url),bytes,target);
+            if (latest == null || version > latest.Version)
+                latest = new(version,tag,page,new Uri(url),bytes,target);
         }
-        return null;
+        return latest;
     }
 
     public static bool IsNewer(AppRelease release)=>release.Version>Version.Parse(AppBuildInfo.Version);

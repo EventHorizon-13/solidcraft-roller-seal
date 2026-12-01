@@ -37,8 +37,8 @@ public partial class MainWindow : Window
         output.Text=settings.output;
         outputBase.Text=OutputNames.SharedBase(settings.outputBase ?? settings.dxfBase ?? settings.stepBase);
         Topmost=settings.topmost;
-        combined.IsChecked=settings.combined;taskCsv.IsChecked=settings.taskCsv;overwrite.IsChecked=settings.overwrite;
-        openDxf.IsChecked=settings.openDxf;exportPdf.IsChecked=settings.exportPdf;
+        combined.IsChecked=settings.combined;overwrite.IsChecked=settings.overwrite;
+        openDxf.IsChecked=settings.openDxf;
         foreach(string name in ModelRules.Columns)
         {
             bool flag=ModelRules.Flags.Contains(name);table.Columns.Add(name,flag?typeof(bool):typeof(string));
@@ -227,7 +227,7 @@ public partial class MainWindow : Window
     }
     void OnClosing(object? sender,CancelEventArgs e)
     {
-        if(cancellation!=null){cancellation.Cancel();e.Cancel=true;stop.IsEnabled=false;SetStatus("当前命令完成后停止，随后可以关闭窗口。");return;}
+        if(cancellation!=null){cancellation.Cancel();e.Cancel=true;SetStatus("当前命令完成后停止，随后可以关闭窗口。");return;}
         try{SaveSettings();}catch(Exception ex){Log("未能保存设置："+ex.Message);}
     }
     void ResolveLocalTemplates()
@@ -250,8 +250,8 @@ public partial class MainWindow : Window
     }
     internal void SaveSettings()
     {
-        settings.output=output.Text;settings.combined=combined.IsChecked==true;settings.taskCsv=taskCsv.IsChecked==true;
-        settings.overwrite=overwrite.IsChecked==true;settings.openDxf=openDxf.IsChecked==true;settings.exportPdf=exportPdf.IsChecked==true;
+        settings.output=output.Text;settings.combined=combined.IsChecked==true;settings.taskCsv=true;
+        settings.overwrite=overwrite.IsChecked==true;settings.openDxf=openDxf.IsChecked==true;
         settings.themeMode=appearance.ToString();settings.drawing=drawingOptions;
         string sharedName=OutputNames.SharedBase(outputBase.Text,displayedStamp);
         settings.outputBase=sharedName==OutputNames.DefaultCustomBase(displayedStamp)?null:sharedName;
@@ -485,10 +485,11 @@ public partial class MainWindow : Window
         finally { cancellation?.Dispose(); cancellation = null; SetRunning(false); }
     }
 
-    async void RunExportClick(object sender,RoutedEventArgs e)=>await RunExport();
-    async void RunDxfClick(object sender,RoutedEventArgs e)=>await RunExport(true);
+    enum DesktopExportMode { Dxf, Pdf, Project }
+    async void RunDxfClick(object sender,RoutedEventArgs e)=>await RunExport(DesktopExportMode.Dxf);
+    async void RunPdfClick(object sender,RoutedEventArgs e)=>await RunExport(DesktopExportMode.Pdf);
+    async void RunProjectClick(object sender,RoutedEventArgs e)=>await RunExport(DesktopExportMode.Project);
     async void StepDrawingClick(object sender,RoutedEventArgs e)=>await RunStepDrawing();
-    void StopClick(object sender,RoutedEventArgs e){cancellation?.Cancel();stop.IsEnabled=false;SetStatus("当前命令完成后停止；已导出的文件保留。");}
     void SetStatus(string text)
     {
         status.Text = text;
@@ -500,7 +501,7 @@ public partial class MainWindow : Window
     void SetRunning(bool running)
     {
         Metadata.IsEnabled=!running;Tools.IsEnabled=!running;RowCommands.IsEnabled=!running;Info.IsEnabled=!running;Choices.IsEnabled=!running;grid.IsReadOnly=running;
-        run.IsEnabled=!running;runDxf.IsEnabled=!running;stepDrawing.IsEnabled=!running;preview.IsEnabled=!running;stop.IsEnabled=running;ScheduleFillHandleUpdate();
+        runPdf.IsEnabled=!running;runProject.IsEnabled=!running;runDxf.IsEnabled=!running;stepDrawing.IsEnabled=!running;preview.IsEnabled=!running;ScheduleFillHandleUpdate();
     }
     static string DescribeException(Exception ex)
     {
@@ -518,8 +519,9 @@ public partial class MainWindow : Window
         return Task.CompletedTask;
     }
 
-    async Task RunExport(bool exportDxf=false)
+    async Task RunExport(DesktopExportMode mode)
     {
+        if(cancellation!=null)return;
         try
         {
             ResolveLocalTemplates();RefreshDefaultNames();
@@ -530,33 +532,23 @@ public partial class MainWindow : Window
             string templateFile = nativeTemplatePath.Trim(), outputFolder = output.Text.Trim();
             if (!File.Exists(templateFile) || !string.Equals(Path.GetExtension(templateFile), ".solidcraft", StringComparison.OrdinalIgnoreCase)) throw new IOException("内置标准模型缺失，请完整解压安装包中的“模板”文件夹。");
             if (outputFolder.Length == 0) throw new IOException("请选择输出文件夹。");
-            bool createPdf=(exportPdf.IsChecked==true),createDrawing=exportDxf||createPdf;
+            bool project=mode==DesktopExportMode.Project;
+            bool createDxf=mode!=DesktopExportMode.Pdf,createPdf=mode!=DesktopExportMode.Dxf;
             var drawing = drawingOptions with{OutputFileName=dxfName,OverwriteOutput=(overwrite.IsChecked==true)};
-            var options = new ExportOptions(rows, Path.GetFullPath(templateFile), Path.GetFullPath(outputFolder), ControlPort, CombinedGap, (combined.IsChecked==true), (overwrite.IsChecked==true),stamp,stepName,(taskCsv.IsChecked==true),csvRows, ExportStep: (!(exportDxf || exportPdf.IsChecked==true) || combined.IsChecked==true), Drawing: createDrawing ? drawing : null, ExportPdf: createPdf);
-            if(createDrawing)
-            {
-                drawing.Validate();
-                if(createPdf)
-                {
-                    if(string.IsNullOrWhiteSpace(drawing.TemplatePath))
-                        throw new IOException("PDF 导出需要在“设置”中选择固定 A4 图框 DXF 模板。");
-                    _=DrawingResources.Load(drawing);
-                    PdfExportService.ValidateFontDirectory(drawing.FontDirectory);
-                }
-                if(!(overwrite.IsChecked==true)&&File.Exists(Path.Combine(options.Output,drawing.ResolvedFileName)))
-                    throw new IOException("汇总 DXF 已存在，请更换输出目录或移走旧 DXF 后重新生成。");
-                if(createPdf&&!(overwrite.IsChecked==true)&&File.Exists(Path.Combine(options.Output,Path.ChangeExtension(drawing.ResolvedFileName,".pdf"))))
-                    throw new IOException("汇总 PDF 已存在，请更换输出目录或移走旧 PDF 后重新生成。");
-            }
+            var options = new ExportOptions(rows, Path.GetFullPath(templateFile), Path.GetFullPath(outputFolder),
+                ControlPort, CombinedGap, project&&combined.IsChecked==true, overwrite.IsChecked==true,
+                stamp,stepName,true,csvRows,ExportStep:project,Drawing:drawing,ExportPdf:createPdf,
+                ExportDxf:createDxf,ExportNative:project,CsvFileName:CustomFileName(".csv",stamp),ReuseTaskCsv:true);
+            StepDrawingExporter.ValidateOutputTargets(options.Output,drawing,createPdf,createDxf);
             SaveSettings(); cancellation = new(); SetRunning(true); progressBar.Maximum = rows.Count; progressBar.Value = 0;
             Progress<ExportProgress> progress = new(p => { SetStatus(p.Message); progressBar.Value = Math.Min(progressBar.Maximum, p.Completed); if (p.Log) Log(p.Message); });
             var token = cancellation.Token;
             await EnsureEngineAsync(token);
             await Task.Run(() => Exporter.RunAsync(options, progress, token));
-            int drawingCount=createDrawing?rows.Count:0;
-            SetStatus($"完成：{rows.Count} 个型号"+(createDrawing?$"，1 个 DXF"+(createPdf?$" 和 {drawingCount} 页 PDF":"") :"")); Log("输出目录：" + options.Output);
-            DesktopChrome.Notice(this, "导出完成", $"已导出 {rows.Count} 个型号。"+(createDrawing?$"\n已生成汇总 DXF"+(createPdf?$" 和 {drawingCount} 页 A4 PDF":"")+"。":"")+$"\n{options.Output}");
-            if(createDrawing)OpenCompletedDxf(Path.Combine(options.Output,drawing.ResolvedFileName));
+            string formats=project?"CSV、STEP、DXF、PDF（及 SolidCraft 源模型）":createDxf?"DXF、CSV":"PDF、CSV";
+            SetStatus($"完成：{rows.Count} 个型号，{formats}"); Log("输出目录：" + options.Output);
+            DesktopChrome.Notice(this, "导出完成", $"已导出 {rows.Count} 个型号：{formats}。\n{options.Output}");
+            if(createDxf)OpenCompletedDxf(Path.Combine(options.Output,drawing.ResolvedFileName));
         }
         catch (OperationCanceledException) { SetStatus("已停止，已导出的文件保留。"); Log("已按请求停止。"); }
         catch (Exception ex) { string details = DescribeException(ex); Log("导出中止：" + details); ShowError(details); SetStatus("导出中止"); }
@@ -565,10 +557,13 @@ public partial class MainWindow : Window
 
     async Task RunStepDrawing()
     {
+        if(cancellation!=null)return;
         var input = new OpenFileDialog() { Filter = "三维模型 (*.solidcraft;*.step;*.stp)|*.solidcraft;*.step;*.stp", Multiselect = true, Title = "选择要批量生成加工图的 SolidCraft 或 STEP 三维文件" };
         if (input.ShowDialog(this) != true) return;
         var outputFolder = new OpenFolderDialog() { Title = "选择加工图 DXF 的输出文件夹" };
         if (outputFolder.ShowDialog(this) != true) return;
+        var pdfChoice=MessageBox.Show(this,"是否同时生成 PDF？","STEP 批量出图",MessageBoxButton.YesNoCancel,MessageBoxImage.Question);
+        if(pdfChoice==MessageBoxResult.Cancel)return;
         try
         {
             ResolveLocalTemplates();RefreshDefaultNames();
@@ -577,7 +572,7 @@ public partial class MainWindow : Window
             cancellation = new(); SetRunning(true); progressBar.Maximum = files.Length; progressBar.Value = 0;
             Progress<ExportProgress> progress = new(p => { SetStatus(p.Message); progressBar.Value = Math.Min(progressBar.Maximum, p.Completed); if (p.Log) Log(p.Message); });
             var drawing = drawingOptions with{OutputFileName=CustomFileName(".dxf",OutputNames.Stamp),OverwriteOutput=(overwrite.IsChecked==true)};
-            bool createPdf=(exportPdf.IsChecked==true);
+            bool createPdf=pdfChoice==MessageBoxResult.Yes;
             if(createPdf)
             {
                 if(string.IsNullOrWhiteSpace(drawing.TemplatePath))
@@ -741,7 +736,7 @@ public partial class MainWindow : Window
         ModelRules.Validate(GetRows());
         if (logToggle.IsChecked == true && (!log.IsVisible || log.ActualHeight < 85))
             throw new InvalidOperationException("任务日志未展开或可用高度不足。");
-        if(!run.IsEnabled||!runDxf.IsEnabled||stop.IsEnabled)throw new InvalidOperationException("初始按钮状态不正确。");
+        if(!runPdf.IsEnabled||!runDxf.IsEnabled||!runProject.IsEnabled||!stepDrawing.IsEnabled)throw new InvalidOperationException("初始按钮状态不正确。");
         if(table.Rows.Count==6&&!GetRows().Select(r=>r[0]).SequenceEqual(new[]{"1","2","3","4","5","6"}))throw new InvalidOperationException("编号必须完整且唯一。");
     }
 }

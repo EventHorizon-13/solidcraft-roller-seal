@@ -143,25 +143,16 @@ internal sealed class DrawingPreviewWindow : Window
         int wheelRemainder;
         public double Zoom => zoom;
         public event Action<int>? PageStepRequested;
-        public bool ShowPaper { get; set; }
         Vector pan;
         Point? drag;
         public event Action<double>? ZoomChanged;
         static readonly DependencyProperty PaperProperty = BrushProperty("Paper");
-        static readonly DependencyProperty CanvasProperty = BrushProperty("Canvas");
-        static readonly DependencyProperty SheetProperty = BrushProperty("Sheet");
-        static readonly DependencyProperty SheetInkProperty = BrushProperty("SheetInk");
-        static readonly DependencyProperty SheetDimInkProperty = BrushProperty("SheetDimInk");
         static readonly DependencyProperty InkProperty = BrushProperty("Ink");
         static readonly DependencyProperty DimInkProperty = BrushProperty("DimInk");
 
         public DrawingSurface()
         {
             SetResourceReference(PaperProperty, "DesktopDrawingBackground");
-            SetResourceReference(CanvasProperty, "WorkspaceCanvasBrush");
-            SetResourceReference(SheetProperty, "WorkspacePaperBrush");
-            SetResourceReference(SheetInkProperty, "WorkspacePaperInk");
-            SetResourceReference(SheetDimInkProperty, "WorkspacePaperDimensions");
             SetResourceReference(InkProperty, "DesktopDrawingInk");
             SetResourceReference(DimInkProperty, "DesktopDrawingDimensions");
         }
@@ -198,7 +189,7 @@ internal sealed class DrawingPreviewWindow : Window
 
         protected override void OnRender(DrawingContext dc)
         {
-            dc.DrawRectangle((Brush)GetValue(ShowPaper ? CanvasProperty : PaperProperty), null, new Rect(RenderSize));
+            dc.DrawRectangle((Brush)GetValue(PaperProperty), null, new Rect(RenderSize));
             if (Drawing is not { } drawing || RenderSize.Width < 1 || RenderSize.Height < 1) return;
             var bounds = drawing.Bounds;
             double scale = Math.Min(Math.Max(1, RenderSize.Width - 48) / Math.Max(1, bounds.Width),
@@ -207,18 +198,9 @@ internal sealed class DrawingPreviewWindow : Window
             Point P(Point2 point) => new(origin.X + (point.X - (bounds.MinX + bounds.MaxX) / 2) * scale,
                 origin.Y - (point.Y - (bounds.MinY + bounds.MaxY) / 2) * scale);
 
-            if (ShowPaper)
-            {
-                // A neutral preview backing, not a fabricated export frame or A4 sheet.
-                var topLeft = P(new Point2(bounds.MinX, bounds.MaxY));
-                var bottomRight = P(new Point2(bounds.MaxX, bounds.MinY));
-                var sheet = new Rect(topLeft, bottomRight);
-                sheet.Inflate(12 * zoom, 12 * zoom);
-                dc.DrawRectangle((Brush)GetValue(SheetProperty), null, sheet);
-            }
-            var solid = new Pen((Brush)GetValue(ShowPaper ? SheetInkProperty : InkProperty), 1.1);
-            var dimension = new Pen((Brush)GetValue(ShowPaper ? SheetDimInkProperty : DimInkProperty), .85);
-            var hidden = new Pen((Brush)GetValue(ShowPaper ? SheetDimInkProperty : DimInkProperty), .9) { DashStyle = DashStyles.Dash };
+            var solid = new Pen((Brush)GetValue(InkProperty), 1.1);
+            var dimension = new Pen((Brush)GetValue(DimInkProperty), .85);
+            var hidden = new Pen((Brush)GetValue(DimInkProperty), .9) { DashStyle = DashStyles.Dash };
             foreach (var mark in drawing.Marks)
             {
                 Pen pen = mark.Layer switch { "HIDDEN" => hidden, "DIM" or "TEXT" => dimension, _ => solid };

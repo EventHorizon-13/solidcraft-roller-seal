@@ -38,7 +38,7 @@ public partial class DesktopApp : Application
         SetBrush("DesktopTextBrush", "#1B1B1B", "#F5F5F5", SystemColors.WindowTextBrush);
         SetBrush("DesktopSecondaryBrush", "#505050", "#C4C4C4", SystemColors.WindowTextBrush);
         SetBrush("DesktopBorderBrush", "#DEDEDE", "#444444", SystemColors.WindowTextBrush);
-        SetBrush("DesktopDrawingBackground", "#FFFFFF", "#14171D", SystemColors.WindowBrush);
+        SetBrush("DesktopDrawingBackground", "#FFFFFF", "#181818", SystemColors.WindowBrush);
         SetBrush("DesktopDrawingInk", "#212733", "#E5E7EB", SystemColors.WindowTextBrush);
         SetBrush("DesktopDrawingDimensions", "#355579", "#9EC9FF", SystemColors.WindowTextBrush);
         SetBrush("GridSelectionBackgroundBrush", "#DCECFF", "#234A61", SystemColors.HighlightBrush);
@@ -55,9 +55,6 @@ public partial class DesktopApp : Application
         SetBrush("TabHoverBackgroundBrush", "#EAEAEA", "#3D3D3D", SystemColors.ControlBrush);
 
         SetBrush("WorkspaceCanvasBrush", "#E9EDF1", "#181818", SystemColors.WindowBrush);
-        SetBrush("WorkspacePaperBrush", "#FFFFFF", "#FFFFFF", SystemColors.WindowBrush);
-        SetBrush("WorkspacePaperInk", "#212733", "#212733", SystemColors.WindowTextBrush);
-        SetBrush("WorkspacePaperDimensions", "#355579", "#355579", SystemColors.WindowTextBrush);
         SetBrush("WorkspaceControlBrush", "#FEFEFE", "#323232", SystemColors.ControlBrush);
         SetBrush("WorkspaceControlHoverBrush", "#EAEAEA", "#3D3D3D", SystemColors.ControlBrush);
         SetBrush("WorkspaceControlPressedBrush", "#E0E0E0", "#494949", SystemColors.ControlBrush);

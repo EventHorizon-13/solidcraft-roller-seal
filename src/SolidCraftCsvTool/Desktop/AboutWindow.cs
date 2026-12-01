@@ -91,7 +91,7 @@ internal sealed class AboutWindow : Window
         try
         {
             var release=await UpdateService.GetLatestAsync();
-            if(!UpdateService.IsNewer(release)){status.Text="已是最新版本";return;}
+            if(!UpdateService.IsNewer(release)){status.Text=$"已是最新版本 v{release.Version}";status.ToolTip=$"当前 v{AppBuildInfo.Version} · 已核对 GitHub 正式发布 v{release.Version}";return;}
             if(!release.Target.CanInstallInPlace){OpenLink(release.PageUrl);return;}
             var prompt=new UpdatePromptWindow(release.Version.ToString(),AppBuildInfo.Version){Owner=this};
             if(prompt.ShowDialog()!=true)return;

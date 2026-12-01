@@ -17,9 +17,6 @@
   <SolidColorBrush x:Key="DesktopDrawingInk" Color="#212733"/>
   <SolidColorBrush x:Key="DesktopDrawingDimensions" Color="#355579"/>
   <SolidColorBrush x:Key="WorkspaceCanvasBrush" Color="#E9EDF1"/>
-  <SolidColorBrush x:Key="WorkspacePaperBrush" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="WorkspacePaperInk" Color="#212733"/>
-  <SolidColorBrush x:Key="WorkspacePaperDimensions" Color="#355579"/>
   <SolidColorBrush x:Key="WorkspaceControlBrush" Color="#FEFEFE"/>
   <SolidColorBrush x:Key="WorkspaceControlHoverBrush" Color="#EAEAEA"/>
   <SolidColorBrush x:Key="WorkspaceControlPressedBrush" Color="#E0E0E0"/>

@@ -1,4 +1,4 @@
-name: Build and release 2.6.4
+name: Build and release 2.6.5
 on:
   workflow_dispatch:
   push:
@@ -35,7 +35,7 @@ jobs:
       - name: Set release identity
         shell: pwsh
         run: |
-          "BUILD_VERSION=2.6.4" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "BUILD_VERSION=2.6.5" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'China Standard Time').ToString('yyyy-MM-dd HH:mm:ss')
           "BUILD_DATE=$date" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Verify semicircle and core regression checks
@@ -137,7 +137,7 @@ jobs:
       - name: Set release identity
         shell: bash
         run: |
-          echo "BUILD_VERSION=2.6.4" >> "$GITHUB_ENV"
+          echo "BUILD_VERSION=2.6.5" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
       - name: Install open-source PDF renderer
         run: npm install --prefix tools/pdf-export --ignore-scripts --no-audit --no-fund
@@ -216,18 +216,19 @@ jobs:
             printf 'Expected four architecture packages, found %s\n' "${#files[@]}"
             exit 1
           fi
-          tag="v2.6.4"
-          title="v2.6.4"
+          tag="v2.6.5"
+          title="v2.6.5"
           cat > dist/release-notes.md <<'EOF'
-          ## v2.6.4
+          ## v2.6.5
 
           ### 变更
 
-          - 预览交互与 RefracDraft 0.5.2 对齐：普通滚轮切页，Ctrl+滚轮以鼠标位置缩放，支持高精度滚轮及页码边界保护。
-          - Windows 主界面统一深浅色主题、扁平工具栏与线性图标、细网格和单元格选中描边；增大预览工作区，输出按钮等宽排列。
-          - 增加内嵌预览滚轮交互回归检查与深浅色截图检查，保留原有建模及导出逻辑。
+          - 恢复随主题切换的图纸预览，深色模式采用 #181818 背景，不再使用白色衬底。
+          - 精简输出区：并排生成 DXF、生成 PDF，新增全宽导出完整项目（CSV、STEP、DXF、PDF，另保留 SolidCraft 源模型）；移除独立生成 STEP、停止、任务 CSV 和同时导出 PDF 控件。
+          - 参数出图自动保存 CSV，相同内容复用，不同内容在未启用覆盖时自动编号；独立 PDF 不输出额外 DXF。保留独立 STEP 批量出图。
+          - 修复更新检测误判：规避缓存，必要时复核正式发布列表，按实际版本号排序并显示检测结果。
 
-          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.6.3...v2.6.4
+          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.6.4...v2.6.5
           EOF
           printf '\n源码提交：%s\n' "$GITHUB_SHA" >> dist/release-notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
