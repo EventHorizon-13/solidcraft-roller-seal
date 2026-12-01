@@ -56,13 +56,22 @@ internal sealed class MachiningWindow : Window
             var kind = (HoleKind)Array.IndexOf(CustomMachining.HoleNames, Kind);
             bool automatic = string.IsNullOrWhiteSpace(Horizontal);
             var vertical = Numbers(Vertical, "竖向位置 / 间距");
+            double pocketWidth = 0; double? pocketHeight = null;
+            if (kind == HoleKind.SquareCounterbore)
+            {
+                var sizes = PocketSize.Split(['*', '×', '＊', 'x', 'X'], StringSplitOptions.TrimEntries);
+                if (sizes.Length is < 1 or > 2) throw new InvalidDataException("方形沉孔尺寸请填写 30 或 30*20（横向×竖向）。");
+                pocketWidth = Number(sizes[0], "沉孔横向尺寸");
+                if (sizes.Length == 2) pocketHeight = Number(sizes[1], "沉孔竖向尺寸");
+            }
+            else if (kind == HoleKind.RoundCounterbore) pocketWidth = Number(PocketSize, "沉孔直径");
             return new(face, kind, 0, vertical[0], 0,
-                kind == HoleKind.Through ? 0 : Number(PocketSize, "沉孔外尺寸"),
+                pocketWidth,
                 kind == HoleKind.Through ? 0 : Number(Depth, "沉孔深度"),
                 kind == HoleKind.SquareCounterbore && !string.IsNullOrWhiteSpace(Radius) ? Number(Radius, "圆角半径") : 0,
                 Rows: vertical.Length, PitchV: vertical.Length > 1 ? vertical[1] : 0,
                 Horizontal: automatic ? null : Numbers(Horizontal, "水平位置 / 间距"),
-                Diameters: Numbers(Diameters, "通孔直径"), AutoHorizontal: automatic, Vertical: vertical);
+                Diameters: Numbers(Diameters, "通孔直径"), AutoHorizontal: automatic, Vertical: vertical, PocketHeight: pocketHeight);
         }
 
         public static HoleRow From(HoleArray hole) => new()
@@ -70,7 +79,7 @@ internal sealed class MachiningWindow : Window
             Kind = CustomMachining.HoleNames[(int)hole.Kind],
             Horizontal = hole.AutoHorizontal ? "" : Join(hole.Horizontal ?? MachiningPlan.LegacyDrillChain(hole)),
             Vertical = Join(hole.Vertical ?? MachiningPlan.LegacyVerticalDrillChain(hole)), Diameters = Join(hole.Diameters ?? [hole.Diameter]),
-            PocketSize = Value(hole.PocketSize), Depth = Value(hole.Depth), Radius = Value(hole.Radius)
+            PocketSize = hole.Kind == HoleKind.SquareCounterbore && hole.PocketHeight.HasValue ? $"{F(hole.PocketWidth)}*{F(hole.EffectivePocketHeight)}" : Value(hole.PocketSize), Depth = Value(hole.Depth), Radius = Value(hole.Radius)
         };
     }
 
@@ -278,7 +287,8 @@ internal sealed class MachiningWindow : Window
             form.Children[form.Children.Count - 1].SetValue(FrameworkElement.ToolTipProperty, "填写 8,10,8 对应三个孔径。8*3 表示连续三个 Ø8。只填一个值时，各孔用同一直径。");
             AddInput("竖向位置 / 间距（mm）", selected.Vertical, v => selected.Vertical = v);
             form.Children[form.Children.Count - 1].SetValue(FrameworkElement.ToolTipProperty, "20,30,45 表示首排离下边 20，后两段中心距为 30、45；支持 20,30*2。");
-            var pocket = AddInput("沉孔直径 / 边长（mm）", selected.PocketSize, v => selected.PocketSize = v);
+            var pocket = AddInput("沉孔直径 / 长×宽（mm）", selected.PocketSize, v => selected.PocketSize = v);
+            pocket.ToolTip = "圆沉孔填直径；方沉孔填 30 或 30*20，第一项为横向、第二项为竖向尺寸。";
             var depth = AddInput("沉孔深度（mm）", selected.Depth, v => selected.Depth = v);
             var radius = AddInput("方孔四角圆角 R（mm）", selected.Radius, v => selected.Radius = v);
             void UpdatePocketFields()
@@ -515,7 +525,7 @@ internal sealed class MachiningWindow : Window
                 double r = point.Diameter * scale / 2, outer = hole.PocketSize * scale / 2;
                 if (hole.Kind == HoleKind.RoundCounterbore) context.DrawEllipse(null, accent, center, outer, outer);
                 if (hole.Kind == HoleKind.SquareCounterbore)
-                    context.DrawRoundedRectangle(null, accent, new Rect(center.X - outer, center.Y - outer, outer * 2, outer * 2),
+                    context.DrawRoundedRectangle(null, accent, new Rect(center.X - outer, center.Y - hole.EffectivePocketHeight * scale / 2, outer * 2, hole.EffectivePocketHeight * scale),
                         hole.Radius * scale, hole.Radius * scale);
                 context.DrawEllipse(null, accent, center, r, r);
                 context.DrawLine(accent, new(center.X - 2, center.Y), new(center.X + 2, center.Y));

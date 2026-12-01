@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     readonly DesktopSettings settings;
     string displayedStamp=OutputNames.Stamp;
     CancellationTokenSource? cancellation;
+    OperationProgressWindow? operationProgress;
     DrawingOptions drawingOptions;
     AppearanceMode appearance;
     const int ControlPort=7878;
@@ -40,7 +41,6 @@ public partial class MainWindow : Window
         outputBase.Text=OutputNames.SharedBase(settings.outputBase ?? settings.dxfBase ?? settings.stepBase);
         Topmost=settings.topmost;
         combined.IsChecked=settings.combined;overwrite.IsChecked=settings.overwrite;
-        openDxf.IsChecked=settings.openDxf;
         foreach(string name in ModelRules.Columns)
         {
             bool flag=ModelRules.Flags.Contains(name);table.Columns.Add(name,flag?typeof(bool):typeof(string));
@@ -253,7 +253,7 @@ public partial class MainWindow : Window
     internal void SaveSettings()
     {
         settings.output=output.Text;settings.combined=combined.IsChecked==true;settings.taskCsv=true;
-        settings.overwrite=overwrite.IsChecked==true;settings.openDxf=openDxf.IsChecked==true;
+        settings.overwrite=overwrite.IsChecked==true;
         settings.themeMode=appearance.ToString();settings.drawing=drawingOptions;
         string sharedName=OutputNames.SharedBase(outputBase.Text,displayedStamp);
         settings.outputBase=sharedName==OutputNames.DefaultCustomBase(displayedStamp)?null:sharedName;
@@ -461,14 +461,12 @@ public partial class MainWindow : Window
             var options = drawingOptions;
             cancellation = new();
             SetRunning(true);
-            progressBar.Maximum = rows.Count;
-            progressBar.Value = 0;
+            BeginOperationProgress("正在整理参数…",rows.Count,false);
             var token = cancellation.Token;
             await EnsureEngineAsync(token);
             Progress<ExportProgress> progress = new(p =>
             {
-                SetStatus(p.Message);
-                progressBar.Value = Math.Min(progressBar.Maximum, p.Completed);
+                ReportOperationProgress(p);
             });
             var drawings = await Task.Run(async () =>
             {
@@ -479,12 +477,12 @@ public partial class MainWindow : Window
                     return MachiningDxf.CreatePreview(page, options);
                 }).ToArray();
             }, token);
-            progressBar.Value = rows.Count;
+            FinishOperationProgress("图纸已生成");
             SetStatus($"已生成 {drawings.Length} 页预览");
             SetInlineDrawings(drawings);
         }
         catch (OperationCanceledException) { SetStatus("已停止预览"); }
-        catch (Exception ex) { SetStatus("预览失败"); ShowError(DescribeException(ex)); }
+        catch (Exception ex) { CloseOperationProgress(); SetStatus("预览失败"); ShowError(DescribeException(ex)); }
         finally { cancellation?.Dispose(); cancellation = null; SetRunning(false); }
     }
 
@@ -503,6 +501,7 @@ public partial class MainWindow : Window
     void ShowError(string text)=>DesktopChrome.Notice(this, "请检查", text, warning: true);
     void SetRunning(bool running)
     {
+        if(!running)CloseOperationProgress();
         Metadata.IsEnabled=!running;Tools.IsEnabled=!running;RowCommands.IsEnabled=!running;Info.IsEnabled=!running;Choices.IsEnabled=!running;grid.IsReadOnly=running;
         runPdf.IsEnabled=!running;runProject.IsEnabled=!running;runDxf.IsEnabled=!running;stepDrawing.IsEnabled=!running;preview.IsEnabled=!running;ScheduleFillHandleUpdate();
     }
@@ -543,18 +542,20 @@ public partial class MainWindow : Window
                 stamp,stepName,true,csvRows,ExportStep:project,Drawing:drawing,ExportPdf:createPdf,
                 ExportDxf:createDxf,ExportNative:project,CsvFileName:CustomFileName(".csv",stamp),ReuseTaskCsv:true);
             StepDrawingExporter.ValidateOutputTargets(options.Output,drawing,createPdf,createDxf);
-            SaveSettings(); cancellation = new(); SetRunning(true); progressBar.Maximum = rows.Count; progressBar.Value = 0;
-            Progress<ExportProgress> progress = new(p => { SetStatus(p.Message); progressBar.Value = Math.Min(progressBar.Maximum, p.Completed); if (p.Log) Log(p.Message); });
+            SaveSettings(); cancellation = new(); SetRunning(true);
+            BeginOperationProgress("正在整理项目参数…",rows.Count,createPdf);
+            Progress<ExportProgress> progress = new(ReportOperationProgress);
             var token = cancellation.Token;
             await EnsureEngineAsync(token);
             await Task.Run(() => Exporter.RunAsync(options, progress, token));
             string formats=project?"CSV、STEP、DXF、PDF（及 SolidCraft 源模型）":createDxf?"DXF、CSV":"PDF、CSV";
             SetStatus($"完成：{rows.Count} 个型号，{formats}"); Log("输出目录：" + options.Output);
-            DesktopChrome.Notice(this, "导出完成", $"已导出 {rows.Count} 个型号：{formats}。\n{options.Output}");
-            if(createDxf)OpenCompletedDxf(Path.Combine(options.Output,drawing.ResolvedFileName));
+            FinishOperationProgress("导出完成");
+            string target=project?options.Output:Path.Combine(options.Output,createDxf?drawing.ResolvedFileName:Path.ChangeExtension(drawing.ResolvedFileName,".pdf"));
+            PromptOpenOutput("导出完成",$"已导出 {rows.Count} 个型号：{formats}。",target,project);
         }
         catch (OperationCanceledException) { SetStatus("已停止，已导出的文件保留。"); Log("已按请求停止。"); }
-        catch (Exception ex) { string details = DescribeException(ex); Log("导出中止：" + details); ShowError(details); SetStatus("导出中止"); }
+        catch (Exception ex) { CloseOperationProgress(); string details = DescribeException(ex); Log("导出中止：" + details); ShowError(details); SetStatus("导出中止"); }
         finally { cancellation?.Dispose(); cancellation = null; SetRunning(false); }
     }
 
@@ -572,8 +573,9 @@ public partial class MainWindow : Window
             ResolveLocalTemplates();RefreshDefaultNames();
             string[] files = input.FileNames.OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase).ToArray();
             var target = Path.GetFullPath(outputFolder.FolderName);
-            cancellation = new(); SetRunning(true); progressBar.Maximum = files.Length; progressBar.Value = 0;
-            Progress<ExportProgress> progress = new(p => { SetStatus(p.Message); progressBar.Value = Math.Min(progressBar.Maximum, p.Completed); if (p.Log) Log(p.Message); });
+            cancellation = new(); SetRunning(true);
+            BeginOperationProgress("正在准备批量出图…",files.Length,pdfChoice==MessageBoxResult.Yes);
+            Progress<ExportProgress> progress = new(ReportOperationProgress);
             var drawing = drawingOptions with{OutputFileName=CustomFileName(".dxf",OutputNames.Stamp),OverwriteOutput=(overwrite.IsChecked==true)};
             bool createPdf=pdfChoice==MessageBoxResult.Yes;
             if(createPdf)
@@ -586,27 +588,61 @@ public partial class MainWindow : Window
             await EnsureEngineAsync(cancellation.Token);
             await Task.Run(() => StepDrawingExporter.RunAsync(files, target, ControlPort, progress, cancellation.Token, drawing,createPdf));
             SetStatus($"加工图完成：1 个 DXF"+(createPdf?$" 和 {files.Length} 页 A4 PDF":"")); Log("汇总 DXF 输出文件夹：" + target);
-            DesktopChrome.Notice(this, "出图完成", $"已生成 1 个汇总 DXF"+(createPdf?$" 和 {files.Length} 页 A4 PDF":"")+ $"，含 {files.Length} 张带尺寸标注的三视图，按输入文件名排序。尺寸单位为 mm，请在加工前核对。\n\n{Path.Combine(target, drawing.ResolvedFileName)}");
-            OpenCompletedDxf(Path.Combine(target,drawing.ResolvedFileName));
+            FinishOperationProgress("出图完成");
+            PromptOpenOutput("出图完成",$"已生成 1 个汇总 DXF"+(createPdf?$" 和 {files.Length} 页 A4 PDF":"")+"。",createPdf?target:Path.Combine(target,drawing.ResolvedFileName),createPdf);
         }
         catch (OperationCanceledException) { SetStatus("已停止；已完成的 DXF 保留。"); Log("三维模型批量出图已停止。"); }
-        catch (Exception ex) { string details = DescribeException(ex); Log("三维模型出图中止：" + details); ShowError(details); SetStatus("三维模型出图中止"); }
+        catch (Exception ex) { CloseOperationProgress(); string details = DescribeException(ex); Log("三维模型出图中止：" + details); ShowError(details); SetStatus("三维模型出图中止"); }
         finally { cancellation?.Dispose(); cancellation = null; SetRunning(false); }
     }
 
-    void OpenCompletedDxf(string file)
+    void BeginOperationProgress(string message,int total,bool tracksPdf)
     {
-        if(!(openDxf.IsChecked==true))return;
-        try
+        CloseOperationProgress();
+        operationProgress=new OperationProgressWindow(this,message,total,tracksPdf);
+        operationProgress.Show();
+        IsEnabled=false;
+    }
+
+    void ReportOperationProgress(ExportProgress progress)
+    {
+        SetStatus(progress.Message);
+        if(progress.Log)Log(progress.Message);
+        operationProgress?.Report(progress);
+    }
+
+    void FinishOperationProgress(string message)
+    {
+        operationProgress?.Finish(message);
+        CloseOperationProgress();
+    }
+
+    void CloseOperationProgress()
+    {
+        if(operationProgress==null)return;
+        var window=operationProgress;
+        operationProgress=null;
+        IsEnabled=true;
+        window.Dismiss();
+    }
+
+    void PromptOpenOutput(string title,string message,string target,bool directory)
+    {
+        string label=directory?"打开工作目录":Path.GetExtension(target).Equals(".pdf",StringComparison.OrdinalIgnoreCase)?"打开 PDF":"打开 DXF";
+        DesktopChrome.Notice(this,title,message+"\n\n"+target+"\n\n是否"+label+"？",secondaryLabel:label,secondaryAction:() =>
         {
-            if(!File.Exists(file))throw new FileNotFoundException("未找到生成的 DXF 文件。",file);
-            Process.Start(new ProcessStartInfo(file){UseShellExecute=true});
-        }
-        catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
-        {
-            Log("DXF 已生成，自动打开失败："+ex.Message);
-            DesktopChrome.Notice(this, "打开 DXF", "DXF 已生成，但无法自动打开。请检查默认打开软件，或手动打开以下文件。\n" + file);
-        }
+            try
+            {
+                if(directory?!Directory.Exists(target):!File.Exists(target))
+                    throw new IOException("输出路径不存在。");
+                Process.Start(new ProcessStartInfo(target){UseShellExecute=true});
+            }
+            catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                Log("导出成功，打开失败："+ex.Message);
+                DesktopChrome.Notice(this,"打开失败","请手动打开以下路径。\n"+target,warning:true);
+            }
+        },closeLabel:"不打开");
     }
 
     internal void SelectSmokeRow()

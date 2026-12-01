@@ -53,6 +53,7 @@ for (let index = 0; index < inputs.length; index++) {
     throw new Error(`${basename(input)} 的 PDF 页面不是 A4 横向。`)
   const [copy] = await combined.copyPages(pageDocument, [0])
   combined.addPage(copy)
+  process.stdout.write(`PDF_PAGE_DONE ${index + 1}/${inputs.length}\n`)
 }
 
 await mkdir(dirname(output), { recursive: true })

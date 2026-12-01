@@ -55,7 +55,23 @@ internal static class PdfExportService
         start.ArgumentList.Add(manifest);
         using var process = new Process { StartInfo = start };
         if (!process.Start()) throw new IOException("无法启动 PDF 渲染器。");
-        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        var outputLines = new List<string>();
+        async Task ReadOutputAsync()
+        {
+            while (await process.StandardOutput.ReadLineAsync() is string line)
+            {
+                outputLines.Add(line);
+                const string prefix = "PDF_PAGE_DONE ";
+                if (line.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    string[] parts=line[prefix.Length..].Split('/');
+                    if (parts.Length==2 && int.TryParse(parts[0],out int done) && int.TryParse(parts[1],out int total) && total>0)
+                        progress.Report(new($"正在渲染 PDF {done}/{total} 页…",PdfDone:done,PdfTotal:total));
+                }
+                else progress.Report(new(line));
+            }
+        }
+        Task stdout=ReadOutputAsync();
         Task<string> stderr = process.StandardError.ReadToEndAsync();
         try
         {
@@ -66,10 +82,9 @@ internal static class PdfExportService
             try { process.Kill(true); } catch (InvalidOperationException) { }
             throw;
         }
-        string output = await stdout;
+        await stdout;
+        string output=string.Join(Environment.NewLine,outputLines);
         string error = await stderr;
-        foreach (string line in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
-            progress.Report(new(line, 0, true));
         if (process.ExitCode != 0)
             throw new IOException("开源 PDF 渲染器执行失败：" + (string.IsNullOrWhiteSpace(error) ? output.Trim() : error.Trim()));
         if (!File.Exists(outputFile) || new FileInfo(outputFile).Length < 8)

@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace SolidCraftCsvTool;
 
 public sealed record ExportOptions(List<PreparedRow> Rows, string Template, string Output, int Port, double Gap, bool Combined, bool Overwrite, string? DateStamp=null, string? CombinedFileName=null, bool ExportCsv=false, IReadOnlyList<string[]>? CsvRows=null, bool ExportStep=true, DrawingOptions? Drawing=null, bool ExportPdf=false, bool ExportDxf=true, bool ExportNative=true, string? CsvFileName=null, bool ReuseTaskCsv=false);
-public sealed record ExportProgress(string Message, int Completed = 0, bool Log = true);
+public sealed record ExportProgress(string Message, int Completed = 0, bool Log = true, int? PdfDone = null, int? PdfTotal = null);
 
 public static class Exporter
 {
@@ -44,7 +44,7 @@ public static class Exporter
                 .Concat(options.ExportCsv && !options.ReuseTaskCsv ? [Path.Combine(options.Output,csvName)] : Array.Empty<string>())
                 .Concat(options.Drawing!=null && options.ExportDxf ? [Path.Combine(options.Output,options.Drawing.ResolvedFileName)] : Array.Empty<string>())
                 .Concat(options.Drawing!=null&&options.ExportPdf ? [Path.Combine(options.Output,Path.ChangeExtension(options.Drawing.ResolvedFileName,".pdf"))] : Array.Empty<string>()).ToArray();
-            if (preview == null && !options.Overwrite && targets.Any(File.Exists)) throw new IOException("已有同名输出，请更换输出目录，或勾选“覆盖已有文件”。");
+            if (preview == null && !options.Overwrite && targets.Any(File.Exists)) throw new IOException("已有同名输出，请更换输出目录，或勾选“覆盖文件”。");
             if (preview == null) Directory.CreateDirectory(options.Output);
             string template = Path.Combine(work, "template.solidcraft");
             File.Copy(options.Template, template);
