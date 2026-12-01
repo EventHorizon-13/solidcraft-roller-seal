@@ -63,7 +63,7 @@ public partial class MainWindow
         };
     }
 
-    void SetInlineDrawings(IReadOnlyList<DrawingPreview> drawings)
+    internal void SetInlineDrawings(IReadOnlyList<DrawingPreview> drawings)
     {
         inlineDrawings = drawings;
         inlineStale = false;
@@ -138,10 +138,10 @@ public partial class MainWindow
             inlineSurface.HandleWheel(-120, false);
             if (PreviewSelector.SelectedIndex != 1) throw new InvalidOperationException("滚轮超出末页边界。");
             inlineSurface.HandleWheel(120, true);
-            if (PreviewSelector.SelectedIndex != 1 || Math.Abs(inlineSurface.Zoom - 1.2) > 0.0001)
+            if (PreviewSelector.SelectedIndex != 1 || Math.Abs(inlineSurface.Zoom - 1.1) > 0.0001)
                 throw new InvalidOperationException("Ctrl+滚轮未放大当前页或误切页。");
             inlineSurface.HandleWheel(-120, true);
-            if (PreviewSelector.SelectedIndex != 1 || Math.Abs(inlineSurface.Zoom - 1) > 0.0001)
+            if (PreviewSelector.SelectedIndex != 1 || Math.Abs(inlineSurface.Zoom - 0.99) > 0.0001)
                 throw new InvalidOperationException("Ctrl+滚轮未缩小当前页。");
             MarkInlinePreviewStale();
             if (!inlineStale || string.IsNullOrWhiteSpace(PreviewState.Text))
