@@ -18,7 +18,13 @@ public partial class MainWindow
     void InitializeInlinePreview()
     {
         inlineSurface.Focusable = true;
-        inlineSurface.ToolTip = "滚轮缩放 · 拖动平移 · 0 适合窗口 · F11 全窗口预览";
+        inlineSurface.ShowPaper = true;
+        inlineSurface.ToolTip = "滚轮切页 · Ctrl+滚轮缩放 · 拖动平移 · 0 适合窗口 · F11 全窗口预览";
+        inlineSurface.PageStepRequested += step =>
+        {
+            if (inlineDrawings.Count > 0)
+                PreviewSelector.SelectedIndex = Math.Clamp(PreviewSelector.SelectedIndex + step, 0, inlineDrawings.Count - 1);
+        };
         AutomationProperties.SetName(inlineSurface, "加工图画布");
         PreviewHost.Children.Insert(0, inlineSurface);
         PreviewSelector.SelectionChanged += (_, _) =>
@@ -66,6 +72,7 @@ public partial class MainWindow
         {
             PreviewSelector.ItemsSource = drawings.Select((drawing, i) => $"{i + 1}/{drawings.Count}  {drawing.Name}").ToArray();
             PreviewSelector.Visibility = drawings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            PreviewPageLabel.Visibility = PreviewSelector.Visibility;
             PreviewHint.Visibility = drawings.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
             PreviewSelector.SelectedIndex = drawings.Count > 0 ? 0 : -1;
         }
@@ -79,6 +86,8 @@ public partial class MainWindow
         inlineSurface.Drawing = index >= 0 && index < inlineDrawings.Count ? inlineDrawings[index] : null;
         inlineSurface.Fit();
         PreviewState.Text = inlineStale ? "参数已修改，请重新生成预览" : "";
+        if (!inlineStale && inlineSurface.Drawing is { } drawing)
+            SetStatus($"辊密封 {drawing.Name} · 第 {index + 1} / {inlineDrawings.Count} 页");
     }
 
     void MarkInlinePreviewStale()
@@ -119,6 +128,21 @@ public partial class MainWindow
             LocateInlineDrawing();
             if (PreviewSelector.SelectedIndex != 1 || inlineSurface.Drawing?.Name != id)
                 throw new InvalidOperationException("普通参数单元格没有定位到对应预览。");
+            inlineSurface.HandleWheel(120, false);
+            if (PreviewSelector.SelectedIndex != 0 || inlineSurface.Zoom != 1)
+                throw new InvalidOperationException("滚轮向上没有切换上一页。");
+            inlineSurface.HandleWheel(-60, false);
+            if (PreviewSelector.SelectedIndex != 0) throw new InvalidOperationException("高精度滚轮提前切页。");
+            inlineSurface.HandleWheel(-60, false);
+            if (PreviewSelector.SelectedIndex != 1) throw new InvalidOperationException("滚轮向下没有切换下一页。");
+            inlineSurface.HandleWheel(-120, false);
+            if (PreviewSelector.SelectedIndex != 1) throw new InvalidOperationException("滚轮超出末页边界。");
+            inlineSurface.HandleWheel(120, true);
+            if (PreviewSelector.SelectedIndex != 1 || Math.Abs(inlineSurface.Zoom - 1.2) > 0.0001)
+                throw new InvalidOperationException("Ctrl+滚轮未放大当前页或误切页。");
+            inlineSurface.HandleWheel(-120, true);
+            if (PreviewSelector.SelectedIndex != 1 || Math.Abs(inlineSurface.Zoom - 1) > 0.0001)
+                throw new InvalidOperationException("Ctrl+滚轮未缩小当前页。");
             MarkInlinePreviewStale();
             if (!inlineStale || string.IsNullOrWhiteSpace(PreviewState.Text))
                 throw new InvalidOperationException("过期预览缺少提示。");
