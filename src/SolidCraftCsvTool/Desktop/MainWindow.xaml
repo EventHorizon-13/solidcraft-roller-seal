@@ -170,8 +170,8 @@
    </Grid.ColumnDefinitions>
    <Border x:Name="OutputPanel" Style="{StaticResource WorkspacePanel}" Padding="10,6">
     <Grid x:Name="OutputLayout">
-     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <ScrollViewer x:Name="OutputSettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel>
        <StackPanel x:Name="Metadata">
         <Label Content="工作目录" Padding="0,0,0,2" Target="{Binding ElementName=output}"/>
@@ -186,15 +186,24 @@
         <TextBox x:Name="outputBase" MinHeight="26" Padding="5,2" VerticalContentAlignment="Center" ToolTip="CSV、组合 STEP、DXF 和 PDF 共用此文件名。"/>
         <Button x:Name="titleSettings" Content="标题栏 / 图纸设置…" Click="ConfigureDrawing" Margin="0,6,0,2" HorizontalAlignment="Stretch"/>
        </StackPanel>
-       <StackPanel x:Name="Choices" Margin="0,6,0,0" AutomationProperties.Name="导出选项">
-        <CheckBox x:Name="overwrite" Content="覆盖已有文件" Margin="0,0,0,4"/>
-        <CheckBox x:Name="openDxf" Content="完成后打开 DXF" Margin="0,0,0,4"/>
-        <CheckBox x:Name="combined" Content="合并 STEP" ToolTip="仅导出完整项目时生效" IsChecked="True" Margin="0,0,0,4"/>
-       </StackPanel>
+       <WrapPanel x:Name="Choices" Margin="0,4,0,0" AutomationProperties.Name="导出选项">
+        <CheckBox x:Name="overwrite" Content="覆盖已有文件" MinHeight="22" Padding="3,0,0,0" Margin="0,0,8,2"/>
+        <CheckBox x:Name="openDxf" Content="完成后打开 DXF" MinHeight="22" Padding="3,0,0,0" Margin="0,0,8,2"/>
+        <CheckBox x:Name="combined" Content="合并 STEP" ToolTip="仅导出完整项目时生效" IsChecked="True" MinHeight="22" Padding="3,0,0,0" Margin="0,0,0,2"/>
+       </WrapPanel>
        <Button x:Name="stepDrawing" Content="STEP 批量出图…" Padding="8,3" Margin="0,4,0,0" Click="StepDrawingClick"/>
       </StackPanel>
      </ScrollViewer>
-     <Grid x:Name="OutputCommands" Grid.Row="1" Margin="0,4,0,0">
+     <Grid x:Name="LogPanel" Grid.Row="1" Margin="0,8,0,4" ClipToBounds="True">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <TextBlock Text="任务日志" Style="{StaticResource WorkspaceHint}" Margin="0,0,0,4"/>
+      <TextBox x:Name="log" Grid.Row="1" IsReadOnly="True" MinHeight="0"
+       FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="11" Padding="5"
+       TextWrapping="Wrap" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+       Background="{DynamicResource DesktopBackgroundBrush}" Foreground="{DynamicResource DesktopSecondaryBrush}"
+       BorderBrush="{DynamicResource DesktopBorderBrush}" AutomationProperties.Name="任务日志"/>
+     </Grid>
+     <Grid x:Name="OutputCommands" Grid.Row="2" Margin="0,4,0,0">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <Button x:Name="runDxf" Content="生成 DXF" Padding="8,3" Margin="0,0,3,4" Click="RunDxfClick"/>
@@ -226,18 +235,11 @@
   <Border x:Name="StatusPanel" Grid.Row="4" Padding="10,2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DesktopBorderBrush}"
    Background="{DynamicResource DesktopHeaderBrush}">
    <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <TextBlock x:Name="status" Text="准备就绪" MinHeight="24" Style="{StaticResource WorkspaceHint}"
      TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-    <ToggleButton x:Name="logToggle" Content="任务日志" Grid.Column="1" Padding="7,2" Margin="6,0,0,0"
-     VerticalAlignment="Center" ToolTip="显示或收起任务日志" Checked="ToggleLog" Unchecked="ToggleLog"/>
-    <ProgressBar x:Name="progressBar" Grid.Column="2" Height="4" Width="106" Margin="10,0,0,0"
+    <ProgressBar x:Name="progressBar" Grid.Column="1" Height="4" Width="106" Margin="10,0,0,0"
      VerticalAlignment="Center" AutomationProperties.Name="任务进度"/>
-    <TextBox x:Name="log" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" Height="104" IsReadOnly="True"
-     FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="12" Padding="8" Margin="0,4,0,4"
-     TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
-     AutomationProperties.Name="任务日志"/>
    </Grid>
   </Border>
  </Grid>
