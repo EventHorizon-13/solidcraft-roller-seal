@@ -15,7 +15,8 @@ public sealed record HoleArray(MachiningFace Face, HoleKind Kind, double U, doub
     int Columns = 1, int Rows = 1, double PitchU = 0, double PitchV = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? Horizontal = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? Diameters = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AutoHorizontal = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AutoHorizontal = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? Vertical = null);
 
 public sealed record CustomMachining(double?[]? RollerDistances = null, FaceCut[]? Cuts = null, HoleArray[]? Holes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? RollerDiameters = null,
@@ -370,8 +371,9 @@ internal sealed class MachiningPlan
         if (!new[] { hole.V, hole.PocketSize, hole.Depth, hole.Radius, hole.PitchV }.All(double.IsFinite))
             throw new InvalidDataException("打孔尺寸必须为有限数值。");
         double[] chain = hole.AutoHorizontal ? DefaultDrillChain() : hole.Horizontal ?? LegacyDrillChain(hole);
-        if (chain.Length == 0 || hole.Rows < 1 || (long)hole.Rows * chain.Length > 500)
-            throw new InvalidDataException("每组须有 1 至 500 个孔，请核对水平位置和竖排行数。");
+        double[] vertical = hole.Vertical ?? LegacyVerticalDrillChain(hole);
+        if (chain.Length == 0 || vertical.Length == 0 || (long)vertical.Length * chain.Length > 500)
+            throw new InvalidDataException("每组须有 1 至 500 个孔，请核对水平及竖向位置 / 间距。");
         if (chain.Any(d => !double.IsFinite(d) || d <= 0))
             throw new InvalidDataException("首孔离左端及水平中心距均须大于 0。");
         double[] diameters = ExpandDiameters(hole.Diameters ?? [hole.Diameter], chain.Length, "通孔");
@@ -382,26 +384,38 @@ internal sealed class MachiningPlan
             throw new InvalidDataException("四角圆角半径须为 0 或小于方形边长的一半。");
 
         double[] radii = diameters.Select(d => (hole.Kind == HoleKind.Through ? d : hole.PocketSize) / 2).ToArray();
-        if (hole.Rows > 1 && hole.PitchV <= 2 * radii.Max())
-            throw new InvalidDataException("竖排中心距必须大于最大的孔外尺寸。");
+        if (vertical.Any(d => !double.IsFinite(d) || d <= 0))
+            throw new InvalidDataException("首排离下边及竖向中心距均须大于 0。");
+        if (vertical.Skip(1).Any(d => d <= 2 * radii.Max()))
+            throw new InvalidDataException("竖向中心距必须大于最大的孔外尺寸。");
+        var ys = new double[vertical.Length];
+        double y = 0;
+        for (int j = 0; j < vertical.Length; j++) ys[j] = y += vertical[j];
 
         var centers = new double[chain.Length];
         double x = 0;
-        double lastY = hole.Rows == 1 ? hole.V : hole.V + (hole.Rows - 1) * hole.PitchV;
+        double lastY = ys[^1];
         for (int i = 0; i < centers.Length; i++)
         {
             centers[i] = x += chain[i];
             double r = radii[i];
             if (i > 0 && chain[i] <= r + radii[i - 1])
                 throw new InvalidDataException($"第 {i}、{i + 1} 列孔相交或相切，请增大水平中心距。");
-            if (x <= r || x + r >= width || hole.V <= r || lastY + r >= height)
+            if (x <= r || x + r >= width || ys[0] <= r || lastY + r >= height)
                 throw new InvalidDataException($"第 {i + 1} 列孔超出基体边界，须留有边缘余量。");
         }
-        var result = new List<DrillPoint>(hole.Rows * chain.Length);
-        for (int row = 0; row < hole.Rows; row++)
+        var result = new List<DrillPoint>(vertical.Length * chain.Length);
+        foreach (double centerY in ys)
             for (int i = 0; i < centers.Length; i++)
-                result.Add(new(new Point2(centers[i], hole.V + row * hole.PitchV), diameters[i]));
+                result.Add(new(new Point2(centers[i], centerY), diameters[i]));
         return result.ToArray();
+    }
+
+    public static double[] LegacyVerticalDrillChain(HoleArray hole)
+    {
+        if (hole.Rows is < 1 or > 500)
+            throw new InvalidDataException("竖向孔数须在 1 至 500 之间。");
+        return [hole.V, .. Enumerable.Repeat(hole.PitchV, hole.Rows - 1)];
     }
 
     public static double[] LegacyDrillChain(HoleArray hole)
