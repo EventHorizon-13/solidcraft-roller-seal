@@ -186,7 +186,7 @@ internal static partial class MachiningDxf
         var lanes = new List<double>();
         bool showDrillIds = NeedsDrillNotes(plan,face);
         var locations = DrillMarks(plan, face).Where(_=>showDrillIds).Select(mark => (mark.Id, mark.Point.Center,
-            Radius: (mark.Hole.Kind == HoleKind.Through ? mark.Point.Diameter : mark.Hole.PocketSize) / 2));
+            Radius: (mark.Hole.Kind == HoleKind.Through ? mark.Point.Diameter : Math.Min(mark.Hole.PocketWidth, mark.Hole.EffectivePocketHeight)) / 2));
         if (face == MachiningFace.Front && NeedsRollerNotes(plan))
             locations = locations.Concat(plan.RollerCenters.Select((x, i) =>
                 ($"R{i + 1}", new Point2(x, plan.Height + plan.RollerOffsets[i]), plan.RollerDiameters[i] / 2)));
@@ -244,7 +244,7 @@ internal static partial class MachiningDxf
                 string pocket = hole.Kind switch
                 {
                     HoleKind.RoundCounterbore => $"  沉 Ø{N(hole.PocketSize)} 深 {N(hole.Depth)}",
-                    HoleKind.SquareCounterbore => $"  沉 □{N(hole.PocketSize)} 深 {N(hole.Depth)}" +
+                    HoleKind.SquareCounterbore => $"  沉 {N(hole.PocketWidth)}×{N(hole.EffectivePocketHeight)} 深 {N(hole.Depth)}" +
                         (hole.Radius > 0 ? $"  四角 R{N(hole.Radius)}" : ""),
                     _ => ""
                 };
