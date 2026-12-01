@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace SolidCraftCsvTool;
 
 public sealed record ExportOptions(List<PreparedRow> Rows, string Template, string Output, int Port, double Gap, bool Combined, bool Overwrite, string? DateStamp=null, string? CombinedFileName=null, bool ExportCsv=false, IReadOnlyList<string[]>? CsvRows=null, bool ExportStep=true, DrawingOptions? Drawing=null, bool ExportPdf=false, bool ExportDxf=true, bool ExportNative=true, string? CsvFileName=null, bool ReuseTaskCsv=false);
-public sealed record ExportProgress(string Message, int Completed = 0, bool Log = true);
+public sealed record ExportProgress(string Message, int Completed = 0, bool Log = true, int? PdfDone = null, int? PdfTotal = null);
 
 public static class Exporter
 {
