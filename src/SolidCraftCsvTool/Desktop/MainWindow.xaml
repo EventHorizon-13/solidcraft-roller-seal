@@ -183,25 +183,23 @@
          <TextBox x:Name="output" MinHeight="26" Padding="5,2" VerticalContentAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         </DockPanel>
         <Label Content="文件名" Padding="0,5,0,2" Target="{Binding ElementName=outputBase}"/>
-        <TextBox x:Name="outputBase" MinHeight="26" Padding="5,2" VerticalContentAlignment="Center" ToolTip="组合 STEP、DXF 和 PDF 共用此文件名。"/>
+        <TextBox x:Name="outputBase" MinHeight="26" Padding="5,2" VerticalContentAlignment="Center" ToolTip="CSV、组合 STEP、DXF 和 PDF 共用此文件名。"/>
         <Button x:Name="titleSettings" Content="标题栏 / 图纸设置…" Click="ConfigureDrawing" Margin="0,6,0,2" HorizontalAlignment="Stretch"/>
        </StackPanel>
-       <WrapPanel x:Name="Choices" Margin="0,2,0,0" AutomationProperties.Name="导出选项">
-        <CheckBox x:Name="combined" Content="合并 STEP" IsChecked="True" Margin="0,1,8,1"/>
-        <CheckBox x:Name="taskCsv" Content="导出任务 CSV" IsChecked="True" Margin="0,1,8,1"/>
-        <CheckBox x:Name="overwrite" Content="覆盖已有文件" Margin="0,1,8,1"/>
-        <CheckBox x:Name="openDxf" Content="完成后打开 DXF" Margin="0,1,8,1"/>
-        <CheckBox x:Name="exportPdf" Content="同时导出 PDF" Margin="0,1,0,1"/>
-       </WrapPanel>
+       <StackPanel x:Name="Choices" Margin="0,6,0,0" AutomationProperties.Name="导出选项">
+        <CheckBox x:Name="overwrite" Content="覆盖已有文件" Margin="0,0,0,4"/>
+        <CheckBox x:Name="openDxf" Content="完成后打开 DXF" Margin="0,0,0,4"/>
+        <CheckBox x:Name="combined" Content="完整项目中合并 STEP" IsChecked="True" Margin="0,0,0,4"/>
+       </StackPanel>
+       <Button x:Name="stepDrawing" Content="STEP 批量出图…" Padding="8,3" Margin="0,4,0,0" Click="StepDrawingClick"/>
       </StackPanel>
      </ScrollViewer>
      <Grid x:Name="OutputCommands" Grid.Row="1" Margin="0,4,0,0">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <Button x:Name="runDxf" Content="生成 DXF" Padding="8,3" Margin="0,0,3,4" Click="RunDxfClick"/>
-      <Button x:Name="run" Grid.Column="1" Content="生成 STEP" Padding="8,3" Margin="3,0,0,4" Click="RunExportClick"/>
-      <Button x:Name="stepDrawing" Grid.Row="1" Content="STEP 批量出图" Padding="8,3" Margin="0,0,3,0" Click="StepDrawingClick"/>
-      <Button x:Name="stop" Grid.Row="1" Grid.Column="1" Content="停止" Padding="8,3" Margin="3,0,0,0" IsEnabled="False" Click="StopClick"/>
+      <Button x:Name="runPdf" Grid.Column="1" Content="生成 PDF" Padding="8,3" Margin="3,0,0,4" Click="RunPdfClick"/>
+      <Button x:Name="runProject" Grid.Row="1" Grid.ColumnSpan="2" Content="导出完整项目" Padding="8,3" Click="RunProjectClick" ToolTip="自动导出 CSV、STEP、DXF、PDF"/>
      </Grid>
     </Grid>
    </Border>
