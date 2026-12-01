@@ -30,29 +30,42 @@ public partial class DesktopApp : Application
     {
         bool dark=selectedAppearance==AppearanceMode.Dark ||
             selectedAppearance==AppearanceMode.Automatic && SystemUsesDarkApps();
-        SetBrush("DesktopBackgroundBrush", "#F3F3F3", "#111318", SystemColors.WindowBrush);
-        SetBrush("DesktopSurfaceBrush", "#FFFFFF", "#1A1D23", SystemColors.WindowBrush);
-        SetBrush("DesktopRowAlternateBrush", "#F8FAFC", "#20242B", SystemColors.WindowBrush);
-        SetBrush("DesktopGridCheckMarkBrush", "#FFFFFF", "#111318", SystemColors.HighlightTextBrush);
-        SetBrush("DesktopHeaderBrush", "#F8F8F8", "#1D2027", SystemColors.WindowBrush);
-        SetBrush("DesktopTextBrush", "#202124", "#E5E7EB", SystemColors.WindowTextBrush);
-        SetBrush("DesktopSecondaryBrush", "#565C66", "#ADB5C2", SystemColors.WindowTextBrush);
-        SetBrush("DesktopBorderBrush", "#D8DCE1", "#343940", SystemColors.WindowTextBrush);
+        SetBrush("DesktopBackgroundBrush", "#F3F3F3", "#202020", SystemColors.WindowBrush);
+        SetBrush("DesktopSurfaceBrush", "#FFFFFF", "#282828", SystemColors.WindowBrush);
+        SetBrush("DesktopRowAlternateBrush", "#FAFAFA", "#2D2D2D", SystemColors.WindowBrush);
+        SetBrush("DesktopGridCheckMarkBrush", "#FFFFFF", "#10202A", SystemColors.HighlightTextBrush);
+        SetBrush("DesktopHeaderBrush", "#F8F8F8", "#252525", SystemColors.WindowBrush);
+        SetBrush("DesktopTextBrush", "#1B1B1B", "#F5F5F5", SystemColors.WindowTextBrush);
+        SetBrush("DesktopSecondaryBrush", "#505050", "#C4C4C4", SystemColors.WindowTextBrush);
+        SetBrush("DesktopBorderBrush", "#DEDEDE", "#444444", SystemColors.WindowTextBrush);
         SetBrush("DesktopDrawingBackground", "#FFFFFF", "#14171D", SystemColors.WindowBrush);
         SetBrush("DesktopDrawingInk", "#212733", "#E5E7EB", SystemColors.WindowTextBrush);
         SetBrush("DesktopDrawingDimensions", "#355579", "#9EC9FF", SystemColors.WindowTextBrush);
-        SetBrush("GridSelectionBackgroundBrush", "#DDEBFA", "#394759", SystemColors.HighlightBrush);
-        SetBrush("GridSelectionForegroundBrush", "#18283D", "#F4F7FC", SystemColors.HighlightTextBrush);
-        SetBrush("GridSelectionBorderBrush", "#9CB7D4", "#62758B", SystemColors.HighlightTextBrush);
-        SetBrush("GridCurrentCellBorderBrush", "#0067C0", "#8DD6FF", SystemColors.HighlightBrush);
-        SetBrush("GridCellBorderBrush", "#D1D8E0", "#4B5159", SystemColors.WindowTextBrush);
-        SetBrush("GridActionBackgroundBrush", "#FFFFFF", "#242830", SystemColors.ControlBrush);
-        SetBrush("GridActionForegroundBrush", "#333333", "#E5E7EB", SystemColors.ControlTextBrush);
-        SetBrush("TabSelectedBackgroundBrush", "#DDEBFA", "#394759", SystemColors.HighlightBrush);
-        SetBrush("TabUnselectedForegroundBrush", "#343A40", "#D1D8E2", SystemColors.WindowTextBrush);
-        SetBrush("TabSelectedBorderBrush", "#9CB7D4", "#62758B", SystemColors.HighlightTextBrush);
-        SetBrush("TabIndicatorBrush", "#0078D4", "#58C8FF", SystemColors.HotTrackBrush);
-        SetBrush("TabHoverBackgroundBrush", "#EEF5FC", "#2D3239", SystemColors.ControlBrush);
+        SetBrush("GridSelectionBackgroundBrush", "#DCECFF", "#234A61", SystemColors.HighlightBrush);
+        SetBrush("GridSelectionForegroundBrush", "#1B1B1B", "#F5F5F5", SystemColors.HighlightTextBrush);
+        SetBrush("GridSelectionBorderBrush", "#005FB8", "#60CDFF", SystemColors.HighlightTextBrush);
+        SetBrush("GridCurrentCellBorderBrush", "#005FB8", "#60CDFF", SystemColors.HighlightBrush);
+        SetBrush("GridCellBorderBrush", "#E9E9E9", "#393939", SystemColors.WindowTextBrush);
+        SetBrush("GridActionBackgroundBrush", "#FEFEFE", "#323232", SystemColors.ControlBrush);
+        SetBrush("GridActionForegroundBrush", "#1B1B1B", "#F5F5F5", SystemColors.ControlTextBrush);
+        SetBrush("TabSelectedBackgroundBrush", "#DCECFF", "#234A61", SystemColors.HighlightBrush);
+        SetBrush("TabUnselectedForegroundBrush", "#505050", "#C4C4C4", SystemColors.WindowTextBrush);
+        SetBrush("TabSelectedBorderBrush", "#005FB8", "#60CDFF", SystemColors.HighlightTextBrush);
+        SetBrush("TabIndicatorBrush", "#005FB8", "#60CDFF", SystemColors.HotTrackBrush);
+        SetBrush("TabHoverBackgroundBrush", "#EAEAEA", "#3D3D3D", SystemColors.ControlBrush);
+
+        SetBrush("WorkspaceCanvasBrush", "#E9EDF1", "#181818", SystemColors.WindowBrush);
+        SetBrush("WorkspacePaperBrush", "#FFFFFF", "#FFFFFF", SystemColors.WindowBrush);
+        SetBrush("WorkspacePaperInk", "#212733", "#212733", SystemColors.WindowTextBrush);
+        SetBrush("WorkspacePaperDimensions", "#355579", "#355579", SystemColors.WindowTextBrush);
+        SetBrush("WorkspaceControlBrush", "#FEFEFE", "#323232", SystemColors.ControlBrush);
+        SetBrush("WorkspaceControlHoverBrush", "#EAEAEA", "#3D3D3D", SystemColors.ControlBrush);
+        SetBrush("WorkspaceControlPressedBrush", "#E0E0E0", "#494949", SystemColors.ControlBrush);
+        SetBrush("WorkspacePrimaryBrush", "#005FB8", "#60CDFF", SystemColors.HighlightBrush);
+        SetBrush("WorkspacePrimaryTextBrush", "#FFFFFF", "#10202A", SystemColors.HighlightTextBrush);
+        SetBrush("WorkspacePrimaryHoverBrush", "#0054A5", "#7AD5FF", SystemColors.HighlightBrush);
+        SetBrush("WorkspacePrimaryPressedBrush", "#00478A", "#51B7E3", SystemColors.HighlightBrush);
+        SetBrush("WorkspaceMutedBrush", "#666666", "#A1A1A1", SystemColors.GrayTextBrush);
 
         void SetBrush(string key, string light, string night, Brush contrast) =>
             Current.Resources[key] = SystemParameters.HighContrast ? contrast :
