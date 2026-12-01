@@ -354,6 +354,18 @@ internal static class DesktopSmoke
         window.VerifySpreadsheetInteractions();
         window.VerifyInlineParameterUi();
         window.VerifyInlinePreviewWorkspace();
+        DesktopApp.SetAppearance(AppearanceMode.Dark);
+        window.BeginOperationProgress("正在生成预览…",1,false);
+        try
+        {
+            await Settle(window);
+            var busyGrid=(DataGrid)window.FindName("grid");
+            if(!window.IsEnabled || !busyGrid.IsEnabled || Luminance(Background(busyGrid))>.20)
+                throw new InvalidOperationException("进度窗口打开时深色参数表被禁用或背景变白。");
+            VerifyGridHeaders(window,AppearanceMode.Dark);
+            if(Arg("--screenshot") is string busyScreenshot)Capture(window,Path.ChangeExtension(busyScreenshot,"busy-dark.png"));
+        }
+        finally { window.CloseOperationProgress(); DesktopApp.SetAppearance(AppearanceMode.Light); }
         var operation = new OperationProgressWindow(window,"正在整理参数…",4,true);
         try
         {
