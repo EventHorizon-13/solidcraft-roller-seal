@@ -189,7 +189,7 @@
        <StackPanel x:Name="Choices" Margin="0,6,0,0" AutomationProperties.Name="导出选项">
         <CheckBox x:Name="overwrite" Content="覆盖已有文件" Margin="0,0,0,4"/>
         <CheckBox x:Name="openDxf" Content="完成后打开 DXF" Margin="0,0,0,4"/>
-        <CheckBox x:Name="combined" Content="完整项目中合并 STEP" IsChecked="True" Margin="0,0,0,4"/>
+        <CheckBox x:Name="combined" Content="合并 STEP" ToolTip="仅导出完整项目时生效" IsChecked="True" Margin="0,0,0,4"/>
        </StackPanel>
        <Button x:Name="stepDrawing" Content="STEP 批量出图…" Padding="8,3" Margin="0,4,0,0" Click="StepDrawingClick"/>
       </StackPanel>
