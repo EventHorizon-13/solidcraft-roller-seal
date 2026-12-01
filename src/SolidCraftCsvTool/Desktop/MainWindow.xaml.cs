@@ -82,11 +82,19 @@ public partial class MainWindow : Window
                 display.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding($"[{name}]")));
                 column=new DataGridTextColumn{Binding=binding,ElementStyle=display,EditingElementStyle=CreateCellEditorStyle()};
             }
-            column.Header=name.Replace("半圆","半孔");column.MinWidth=64;column.Width=new DataGridLength(name == "编号" ? 96 : 80);column.CanUserSort=false;column.CanUserResize=true;
-            if (name == CustomMachining.Column) { column.MinWidth = 112; column.Width = new DataGridLength(112); }
+            column.Header = name.Replace("半圆", "半孔");
+            column.MinWidth = name == CustomMachining.Column ? 86 : name is "孔径" or "孔距" ? 64 : 44;
+            column.Width = new DataGridLength(name switch
+            {
+                "孔径" or "孔距" => 120,
+                CustomMachining.Column => 96,
+                "编号" => 68,
+                _ => name.Length >= 4 ? 72 : name.Length == 3 ? 62 : 52
+            });
+            column.CanUserSort = false;
+            column.CanUserResize = true;
             if (name is "孔距" or "孔径")
             {
-                column.Width = new DataGridLength(120);
                 var tooltip = name == "孔距"
                     ? "标准孔距如 120；尺寸链如 60,120*4,60（左端距、中心距、右端距）。* 代表标准默认值 120 的对应段。"
                     : "标准孔径如 90；逐孔孔径如 90*2,85,90*2。";
@@ -346,8 +354,14 @@ public partial class MainWindow : Window
         int sequence = rows.Count + 1;
         while (used.Contains(sequence.ToString(CultureInfo.InvariantCulture))) sequence++;
         string name = sequence.ToString(CultureInfo.InvariantCulture);
-        string[] row = rows.Count == 0 ? ModelRules.DefaultRow(name) : rows[^1].ToArray();
+        var defaults = ModelRules.DefaultRow(name);
+        var row = rows.Count == 0 ? defaults : rows[^1].ToArray();
         row[0] = name;
+        foreach (string feature in new[] { "子头", "母槽" })
+        {
+            int index = Array.IndexOf(ModelRules.Columns, feature);
+            row[index] = defaults[index];
+        }
         AddRow(row);
         var item = table.DefaultView[table.Rows.Count - 1];
         grid.SelectedCells.Clear();
@@ -652,8 +666,12 @@ public partial class MainWindow : Window
         {
             table.Rows.Clear();
             AddRow(ModelRules.DefaultRow());
-            table.Rows[0]["子头"] = false;
-            table.Rows[0]["母槽"] = false;
+            if (table.Rows[0]["子头"] is true || table.Rows[0]["母槽"] is true)
+                throw new InvalidOperationException("默认行不能勾选子头或母槽。");
+            if (widths[2].Value != 120 || widths[3].Value != 120 ||
+                widths.Where((_, i) => i is not (2 or 3 or 18)).Any(w => w.Value >= 80) ||
+                widths[^1].Value >= 112)
+                throw new InvalidOperationException("未应用紧凑列宽，或孔径孔距宽度发生变化。");
             UpdateOptionalColumns();
             foreach (string name in new[] { "斜边Y", "斜边Z", "子头宽", "子头突出", "母槽宽", "母槽深" })
                 if (grid.Columns[Array.IndexOf(ModelRules.Columns, name)].Visibility != Visibility.Collapsed)
@@ -685,6 +703,12 @@ public partial class MainWindow : Window
             AddRow(normalized);
             if (!Convert.ToString(table.Rows[0]["孔距"])!.Contains(",") || !Convert.ToString(table.Rows[0]["孔径"])!.Contains(","))
                 throw new InvalidOperationException("旧格式 CSV 尺寸链未迁移至主表。");
+            table.Rows[0]["母槽"] = true;
+            AddRowClick(this, new RoutedEventArgs());
+            if (table.Rows.Count != 2 || table.Rows[0]["子头"] is not true || table.Rows[0]["母槽"] is not true ||
+                table.Rows[1]["子头"] is true || table.Rows[1]["母槽"] is true ||
+                !Equals(table.Rows[1]["孔距"], table.Rows[0]["孔距"]))
+                throw new InvalidOperationException("添加行需要沿用孔距，同时关闭新行子头、母槽并保留旧行设置。");
         }
         finally
         {

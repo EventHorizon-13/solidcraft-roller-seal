@@ -325,7 +325,11 @@ internal static class DesktopSmoke
             window.SelectSmokeRow();await Settle(window);VerifySelectedRow(window,mode);await VerifyCellEditingAppearance(window);window.ClearSmokeSelection();
         }
         DesktopApp.SetAppearance(AppearanceMode.Light);await Settle(window);
+        window.Width = window.MinWidth;
+        await Settle(window);
         await VerifyShiftWheel(window, (DataGrid)window.FindName("grid"));
+        window.Width = originalWidth;
+        await Settle(window);
         await VerifyMachiningWindows(window, Arg("--screenshot"));
         var pin = All(window).OfType<CheckBox>().Single(x => Equals(x.Content, "置顶"));
         bool wasPinned = window.Topmost;

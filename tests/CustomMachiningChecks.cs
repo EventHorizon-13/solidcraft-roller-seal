@@ -77,11 +77,14 @@ internal static class CustomMachiningChecks
             ],
             RollerDiameters: [90, 86, 92, 88, 90], RollerOffsets: [4, -7, 0, 0, 0]);
         var custom = ModelRules.DefaultRow("CUSTOM");
+        custom[6] = custom[7] = "1";
         custom[10] = "1";
         custom[^1] = settings.Write();
         var standard = ModelRules.DefaultRow("STANDARD");
+        standard[6] = standard[7] = "1";
         var legacy = standard[..^1];
         var edge = ModelRules.DefaultRow("EDGE");
+        edge[6] = edge[7] = "1";
         edge[^1] = new CustomMachining(RollerChain: MachiningList.ReadChain("-10,140,0"),
             RollerDiameters: [84, 88], RollerOffsets: [5, -7]).Write();
         var clean=ModelRules.DefaultRow("CLEAN");

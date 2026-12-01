@@ -17,7 +17,7 @@ public static class ModelRules
     public const int RequiredColumnCount=14;
     public static readonly string[] RequiredParameterNames=ParameterNames.Take(RequiredColumnCount-1).ToArray();
     public static readonly string[] OptionalParameterNames=ParameterNames.Skip(RequiredColumnCount-1).ToArray();
-    public static string[] DefaultRow(string name = "1") => [name, "5", "90", "120", "105", "200", "1", "1", "0", "0", "0", "0", "30", "30", "", "", "", "", ""];
+    public static string[] DefaultRow(string name = "1") => [name, "5", "90", "120", "105", "200", "0", "0", "0", "0", "0", "0", "30", "30", "", "", "", "", ""];
     public static string[] ExpandRow(string[] row)
     {
         if (row.Length == Columns.Length)
