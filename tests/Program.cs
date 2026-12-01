@@ -41,6 +41,31 @@ if(selected.Version!=new Version(2,4,11)||selected.Tag!="v2.4.11"||selected.Pack
 Console.WriteLine("PASS: GitHub release selection skips Web and prerelease entries");
 await UpdateEndpointChecks.RunAsync(updateTarget);
 
+// Automatic CSV output must not prevent independent DXF and PDF exports of the same task.
+{
+    string csvWork=Path.Combine(Path.GetTempPath(),"roller-task-csv-"+Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(csvWork);
+    try
+    {
+        string source=Path.Combine(csvWork,"staged.csv"), target=Path.Combine(csvWork,"task.csv");
+        File.WriteAllText(source,"A");
+        if(Exporter.PublishTaskCsv(source,target,false,true)!=target || File.ReadAllText(target)!="A")
+            throw new Exception("Automatic task CSV was not written.");
+        if(Exporter.PublishTaskCsv(source,target,false,true)!=target || File.Exists(Path.Combine(csvWork,"task_2.csv")))
+            throw new Exception("Identical CSV should be reused.");
+        File.WriteAllText(source,"B");
+        string alternate=Path.Combine(csvWork,"task_2.csv");
+        if(Exporter.PublishTaskCsv(source,target,false,true)!=alternate || File.ReadAllText(target)!="A" || File.ReadAllText(alternate)!="B")
+            throw new Exception("Changed task CSV should receive a new name without overwriting.");
+        if(Exporter.PublishTaskCsv(source,target,false,true)!=alternate)
+            throw new Exception("Identical alternate CSV should be reused.");
+        if(Exporter.PublishTaskCsv(source,target,true,true)!=target || File.ReadAllText(target)!="B")
+            throw new Exception("Explicit CSV overwrite failed.");
+    }
+    finally { Directory.Delete(csvWork,true); }
+}
+Console.WriteLine("PASS: automatic task CSV reuse and collision protection");
+
 // Regression: bevel dimensions are optional only when both bevel switches are off.
 {
     foreach (var emptyColumns in new[] { new[] { 12 }, new[] { 13 }, new[] { 12, 13 } })
