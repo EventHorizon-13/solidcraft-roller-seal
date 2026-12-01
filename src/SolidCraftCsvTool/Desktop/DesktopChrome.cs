@@ -150,7 +150,7 @@ internal static class DesktopChrome
         return style;
     }
     public static void Notice(Window owner, string title, string message, bool warning = false,
-        string? secondaryLabel = null, Action? secondaryAction = null)
+        string? secondaryLabel = null, Action? secondaryAction = null, string closeLabel = "确定")
     {
         var dialog = new Window
         {
@@ -181,7 +181,7 @@ internal static class DesktopChrome
         };
         AutomationProperties.SetName(details, "详细信息");
         body.Children.Add(details);
-        var close = Button("确定", primary: true);
+        var close = Button(closeLabel, primary: true);
         close.IsDefault = close.IsCancel = true;
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.Click += (_, _) => dialog.Close();
