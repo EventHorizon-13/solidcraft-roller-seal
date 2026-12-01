@@ -331,6 +331,7 @@ internal static class DesktopSmoke
         window.LoadSmokeRows();
         window.VerifySpreadsheetInteractions();
         window.VerifyInlineParameterUi();
+        window.VerifyInlinePreviewWorkspace();
         foreach(var mode in new[]{AppearanceMode.Automatic,AppearanceMode.Dark,AppearanceMode.Light})
         {
             DesktopApp.SetAppearance(mode);await Settle(window);window.VerifyUi();VerifyContrast(window);VerifyGridHeaders(window,mode);VerifyGridRows(window);
