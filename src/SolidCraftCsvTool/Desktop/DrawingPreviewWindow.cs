@@ -276,7 +276,7 @@ internal sealed class DrawingPreviewWindow : Window
             if (control)
             {
                 wheelRemainder = 0;
-                if (Drawing != null) ZoomBy(Math.Pow(1.2, delta / 120d), at);
+                if (Drawing != null && delta != 0) ZoomBy(Math.Pow(delta > 0 ? 1.1 : 0.9, Math.Abs(delta) / 120d), at);
                 return;
             }
             // Windows reports 120 per wheel notch; accumulate high-resolution input.
