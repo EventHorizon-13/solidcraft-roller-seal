@@ -629,7 +629,7 @@ public partial class MainWindow : Window
     void PromptOpenOutput(string title,string message,string target,bool directory)
     {
         string label=directory?"打开工作目录":Path.GetExtension(target).Equals(".pdf",StringComparison.OrdinalIgnoreCase)?"打开 PDF":"打开 DXF";
-        DesktopChrome.Notice(this,title,message+"\\n\\n"+target,secondaryLabel:label,secondaryAction:() =>
+        DesktopChrome.Notice(this,title,message+"\n\n"+target+"\n\n是否"+label+"？",secondaryLabel:label,secondaryAction:() =>
         {
             try
             {
@@ -640,9 +640,9 @@ public partial class MainWindow : Window
             catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
             {
                 Log("导出成功，打开失败："+ex.Message);
-                DesktopChrome.Notice(this,"打开失败","请手动打开以下路径。\\n"+target,warning:true);
+                DesktopChrome.Notice(this,"打开失败","请手动打开以下路径。\n"+target,warning:true);
             }
-        });
+        },closeLabel:"不打开");
     }
 
     internal void SelectSmokeRow()
