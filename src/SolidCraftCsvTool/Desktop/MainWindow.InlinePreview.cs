@@ -18,7 +18,6 @@ public partial class MainWindow
     void InitializeInlinePreview()
     {
         inlineSurface.Focusable = true;
-        inlineSurface.ShowPaper = false;
         inlineSurface.ToolTip = "滚轮切页 · Ctrl+滚轮缩放 · 拖动平移 · 0 适合窗口 · F11 全窗口预览";
         inlineSurface.PageStepRequested += step =>
         {
