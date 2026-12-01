@@ -43,6 +43,7 @@ public partial class MainWindow
         grid.CurrentCellChanged+=(_,_)=>ScheduleFillHandleUpdate();
         grid.Loaded+=(_,_)=>ScheduleFillHandleUpdate();
         grid.SizeChanged+=(_,_)=>ScheduleFillHandleUpdate();
+        DesktopChrome.EnableShiftWheel(grid);
         grid.AddHandler(ScrollViewer.ScrollChangedEvent,new ScrollChangedEventHandler((_,_)=>ScheduleFillHandleUpdate()));
         fillHandle.ToolTip="单个单元格或连续矩形选区均可填充。拖动时实时预览；单格数字默认复制、Ctrl 递增；多格默认延续序列、Ctrl 循环复制。";
     }

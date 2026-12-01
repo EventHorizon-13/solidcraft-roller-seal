@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
@@ -208,6 +209,7 @@ internal static class DesktopSmoke
                 buttons.Any(b => Equals(b.Content, "添加孔组")) != (tab != 3))
                 throw new InvalidOperationException("异形切或打孔入口与视图不匹配。");
         }
+        await VerifyShiftWheel(editor, All(editor).OfType<DataGrid>().Single(g => g.IsVisible));
         tabs.SelectedIndex = 1;
         await Settle(editor);
         All(editor).OfType<Button>().Single(b => b.IsVisible && Equals(b.Content, "添加孔组"))
@@ -269,6 +271,25 @@ internal static class DesktopSmoke
         preview.Close();
     }
 
+    static async Task VerifyShiftWheel(Window window, DataGrid grid)
+    {
+        var viewer = All(grid).OfType<ScrollViewer>().First(s => s.ScrollableWidth > 0);
+        viewer.ScrollToHorizontalOffset(0);
+        await Settle(window);
+        double vertical = viewer.VerticalOffset;
+        if (DesktopChrome.TryScrollGridHorizontally(grid, -120, ModifierKeys.None) ||
+            !DesktopChrome.TryScrollGridHorizontally(grid, -120, ModifierKeys.Shift))
+            throw new InvalidOperationException("滚轮横向滚动未正确识别 Shift。");
+        await Settle(window);
+        if (viewer.HorizontalOffset <= 0 || viewer.VerticalOffset != vertical)
+            throw new InvalidOperationException("Shift＋滚轮未纯横向右移。");
+        if (!DesktopChrome.TryScrollGridHorizontally(grid, 120, ModifierKeys.Shift))
+            throw new InvalidOperationException("未处理向左的 Shift＋滚轮。");
+        await Settle(window);
+        if (viewer.HorizontalOffset != 0 || viewer.VerticalOffset != vertical)
+            throw new InvalidOperationException("Shift＋滚轮未返回左端。");
+    }
+
     static void VerifyCompactWorkspace(MainWindow window)
     {
         var root = (FrameworkElement)window.Content;
@@ -297,6 +318,7 @@ internal static class DesktopSmoke
             window.SelectSmokeRow();await Settle(window);VerifySelectedRow(window,mode);await VerifyCellEditingAppearance(window);window.ClearSmokeSelection();
         }
         DesktopApp.SetAppearance(AppearanceMode.Light);await Settle(window);
+        await VerifyShiftWheel(window, (DataGrid)window.FindName("grid"));
         await VerifyMachiningWindows(window, Arg("--screenshot"));
         var pin = All(window).OfType<CheckBox>().Single(x => Equals(x.Content, "置顶"));
         bool wasPinned = window.Topmost;

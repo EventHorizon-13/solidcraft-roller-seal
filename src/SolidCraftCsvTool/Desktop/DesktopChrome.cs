@@ -2,12 +2,32 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 
 namespace SolidCraftCsvTool;
 
 internal static class DesktopChrome
 {
     public const string FontStack = "Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI";
+
+    public static void EnableShiftWheel(DataGrid grid)
+    {
+        grid.PreviewMouseWheel += (_, e) => e.Handled = TryScrollGridHorizontally(grid, e.Delta, Keyboard.Modifiers);
+    }
+
+    internal static bool TryScrollGridHorizontally(DataGrid grid, int delta, ModifierKeys modifiers)
+    {
+        if (modifiers != ModifierKeys.Shift || delta == 0 ||
+            grid.Template?.FindName("DG_ScrollViewer", grid) is not ScrollViewer { ScrollableWidth: > 0 } viewer)
+            return false;
+
+        // Positive wheel deltas move left. Keep the wheel from falling back to
+        // vertical scrolling when the table is already at either horizontal edge.
+        const double distancePerNotch = 96;
+        double distance = distancePerNotch * delta / Mouse.MouseWheelDeltaForOneLine;
+        viewer.ScrollToHorizontalOffset(Math.Clamp(viewer.HorizontalOffset - distance, 0, viewer.ScrollableWidth));
+        return true;
+    }
 
     public static void Apply(Window window)
     {

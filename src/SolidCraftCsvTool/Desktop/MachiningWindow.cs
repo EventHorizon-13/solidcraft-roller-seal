@@ -409,6 +409,7 @@ internal sealed class MachiningWindow : Window
                 header.Setters.Add(new Setter(property, new Binding(property.Name) { Source = grid }));
             grid.ColumnHeaderStyle = header;
         }
+        DesktopChrome.EnableShiftWheel(grid);
         grids.Add(grid);
         return grid;
     }

@@ -2,11 +2,15 @@
 
 面向标准辊密封零件的参数化建模与工程出图工具。通过参数表或 CSV 批量管理尺寸，自动调用随包提供的 SolidCraft CLI，生成三维模型和加工图文件。
 
-**版本：2.5.6**
+**版本：2.5.7**
 
 **支持平台：** Windows 10/11（x64、ARM64 桌面版）；Linux（amd64、ARM64 命令行版）。目前没有 macOS 桌面版。
 
 [下载最新正式版](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/latest) · [查看所有版本](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases) · [查看构建与 UI 测试](https://github.com/EventHorizon-13/solidcraft-roller-seal/actions)
+
+## 2.5.7 更新日志
+
+- 主参数表和异形切口表支持 Shift＋滚轮横向滚动。
 
 ## 2.5.6 更新日志
 
@@ -161,6 +165,8 @@
 
 ### 表格填充与快捷操作
 
+- 鼠标悬停在主参数表或异形切口表时，按住 **Shift** 转动滚轮可横向滚动。
+
 - 拖动选区右下角的填充柄，可向上、下、左、右延伸，也可扩展为二维区域。
 - **单个数字单元格：** 默认复制；按住 Ctrl 填充递增序列。
 - **日期单元格：** 默认递增；按住 Ctrl 复制日期。
@@ -243,7 +249,7 @@
 本地构建桌面项目需要 .NET 10 SDK：
 
 ```powershell
-dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.5.6
+dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.5.7
 ```
 
 第三方组件及许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。项目主页：[GitHub](https://github.com/EventHorizon-13/solidcraft-roller-seal)。

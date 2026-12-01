@@ -1,4 +1,4 @@
-name: Build and release 2.5.6
+name: Build and release 2.5.7
 on:
   workflow_dispatch:
   push:
@@ -35,7 +35,7 @@ jobs:
       - name: Set release identity
         shell: pwsh
         run: |
-          "BUILD_VERSION=2.5.6" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "BUILD_VERSION=2.5.7" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'China Standard Time').ToString('yyyy-MM-dd HH:mm:ss')
           "BUILD_DATE=$date" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Verify semicircle and core regression checks
@@ -137,7 +137,7 @@ jobs:
       - name: Set release identity
         shell: bash
         run: |
-          echo "BUILD_VERSION=2.5.6" >> "$GITHUB_ENV"
+          echo "BUILD_VERSION=2.5.7" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
       - name: Install open-source PDF renderer
         run: npm install --prefix tools/pdf-export --ignore-scripts --no-audit --no-fund
@@ -216,18 +216,16 @@ jobs:
             printf 'Expected four architecture packages, found %s\n' "${#files[@]}"
             exit 1
           fi
-          tag="v2.5.6"
-          title="v2.5.6"
+          tag="v2.5.7"
+          title="v2.5.7"
           cat > dist/release-notes.md <<'EOF'
-          ## v2.5.6
+          ## v2.5.7
 
           ### 变更
 
-          - Windows 桌面界面采用 Fluent 主题，重新组织命令栏、参数表、输出区和可展开的任务日志。
-          - 非标加工支持宽窗并排和窄窗上下布局。图纸预览支持深浅色、键盘平移和缩放。
-          - 统一设置、关于、更新及批量修改弹窗，并修正深色参数表的交替行与复选框可读性。
+          - 主参数表和异形切口表支持 Shift＋滚轮横向滚动，普通滚轮仍纵向滚动。
 
-          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.5.5...v2.5.6
+          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.5.6...v2.5.7
           EOF
           printf '\n源码提交：%s\n' "$GITHUB_SHA" >> dist/release-notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
