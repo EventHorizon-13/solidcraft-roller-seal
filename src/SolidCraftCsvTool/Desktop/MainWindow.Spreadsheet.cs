@@ -899,6 +899,11 @@ public partial class MainWindow
             RedoSpreadsheet();
             if(table.Rows.Cast<DataRow>().Any(row=>Convert.ToString(row["孔距"])!="150"))throw new InvalidOperationException("Ctrl+Y 重做失败。");
             UndoSpreadsheet();
+
+            var next = table.DefaultView[2];
+            DeleteRowAndCheck(table.DefaultView[1], next);
+            var previous = table.DefaultView[table.DefaultView.Count - 2];
+            DeleteRowAndCheck(table.DefaultView[table.DefaultView.Count - 1], previous);
         }
         finally
         {
@@ -906,6 +911,16 @@ public partial class MainWindow
             historySuspended=previousHistorySuspended;
             InitializeUndoRedo();
             grid.Items.Refresh();ScheduleFillHandleUpdate();
+        }
+
+        void DeleteRowAndCheck(DataRowView deleted, DataRowView expected)
+        {
+            grid.SelectedItem = deleted;
+            grid.CurrentCell = new DataGridCellInfo(deleted, grid.Columns[0]);
+            DeleteSelected(this, new RoutedEventArgs());
+            if (table.Rows.IndexOf(deleted.Row) >= 0 || !Equals(grid.SelectedItem, expected) ||
+                !Equals(grid.CurrentCell.Item, expected))
+                throw new InvalidOperationException("删行后未选中相邻的保留行。");
         }
     }
 }

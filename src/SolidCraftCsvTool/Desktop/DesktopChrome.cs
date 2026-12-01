@@ -149,7 +149,8 @@ internal static class DesktopChrome
         style.Triggers.Add(selected);
         return style;
     }
-    public static void Notice(Window owner, string title, string message, bool warning = false)
+    public static void Notice(Window owner, string title, string message, bool warning = false,
+        string? secondaryLabel = null, Action? secondaryAction = null)
     {
         var dialog = new Window
         {
@@ -184,7 +185,16 @@ internal static class DesktopChrome
         close.IsDefault = close.IsCancel = true;
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.Click += (_, _) => dialog.Close();
-        dialog.Content = Dialog(body, close);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        if (secondaryLabel != null && secondaryAction != null)
+        {
+            var secondary = Button(secondaryLabel);
+            secondary.Margin = new(0, 0, 8, 0);
+            secondary.Click += (_, _) => { dialog.Close(); secondaryAction(); };
+            actions.Children.Add(secondary);
+        }
+        actions.Children.Add(close);
+        dialog.Content = Dialog(body, actions);
         dialog.ShowDialog();
     }
 }

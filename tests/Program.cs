@@ -39,6 +39,7 @@ var selected=UpdateService.FindLatest(releases,updateTarget,"https://example.tes
 if(selected.Version!=new Version(2,4,11)||selected.Tag!="v2.4.11"||selected.PackageUrl.AbsoluteUri!="https://example.test/v2.4.11.zip")
     throw new Exception("Platform-specific release selection chose the wrong release.");
 Console.WriteLine("PASS: GitHub release selection skips Web and prerelease entries");
+await UpdateEndpointChecks.RunAsync(updateTarget);
 
 // Regression: bevel dimensions are optional only when both bevel switches are off.
 {

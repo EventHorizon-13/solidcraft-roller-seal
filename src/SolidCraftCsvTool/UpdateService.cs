@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -37,25 +38,78 @@ internal static class UpdateService
     const string Repository="EventHorizon-13/solidcraft-roller-seal";
     static readonly Uri ReleasesApi=new($"https://api.github.com/repos/{Repository}/releases?per_page=100");
     static readonly Uri ReleasesPage=new($"https://github.com/{Repository}/releases");
+    static readonly Uri PublicLatestPage=new($"{ReleasesPage}/latest");
+    const long MaxPackageBytes = 600L * 1024 * 1024;
     static readonly HttpClient Client=CreateClient();
 
     static HttpClient CreateClient()
     {
         var client=new HttpClient{Timeout=TimeSpan.FromMinutes(15)};
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("StandardRollerSeal",AppBuildInfo.Version));
-        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
     }
 
-    public static async Task<AppRelease> GetLatestAsync(CancellationToken token=default)
+    public static async Task<AppRelease> GetLatestAsync(CancellationToken token = default)
     {
-        using var response=await Client.GetAsync(ReleasesApi,HttpCompletionOption.ResponseHeadersRead,token);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(25));
+        try
+        {
+            return await GetLatestAsync(Client, UpdateTarget.Current, deadline.Token);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new IOException("检查更新超时，请打开发布页手动查看或下载。");
+        }
+    }
+
+    internal static async Task<AppRelease> GetLatestAsync(HttpClient client, UpdateTarget target, CancellationToken token = default)
+    {
+        try
+        {
+            var release = await FromPublicReleaseAsync(client, target, token);
+            if (release != null) return release;
+        }
+        catch (HttpRequestException)
+        {
+            // The REST feed can still identify the desktop release if the public page is unavailable.
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesApi);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+            throw new IOException("GitHub 暂时限制版本查询。请稍后重试，或打开发布页手动下载。");
         response.EnsureSuccessStatusCode();
-        await using var stream=await response.Content.ReadAsStreamAsync(token);
-        using var json=await JsonDocument.ParseAsync(stream,cancellationToken:token);
-        var root=json.RootElement;
-        var target=UpdateTarget.Current;
-        return FindLatest(root,target,ReleasesPage.ToString())??throw new InvalidDataException("GitHub 没有找到包含当前平台安装包的正式发布。");
+        await using var stream = await response.Content.ReadAsStreamAsync(token);
+        using var json = await JsonDocument.ParseAsync(stream, cancellationToken: token);
+        return FindLatest(json.RootElement, target, ReleasesUrl) ??
+            throw new InvalidDataException("没有找到适用于当前平台的正式发布。");
+    }
+
+    static async Task<AppRelease?> FromPublicReleaseAsync(HttpClient client, UpdateTarget target, CancellationToken token)
+    {
+        using var page = await client.GetAsync(PublicLatestPage, HttpCompletionOption.ResponseHeadersRead, token);
+        string prefix = ReleasesPage.AbsolutePath + "/tag/";
+        // GitHub redirects /latest to a published, non-prerelease tag page.
+        // Accept only redirects within this repository and desktop release tags.
+        if (!page.IsSuccessStatusCode || page.RequestMessage?.RequestUri is not { } tagPage ||
+            tagPage.Scheme != Uri.UriSchemeHttps || tagPage.Host != ReleasesPage.Host ||
+            !tagPage.IsDefaultPort || tagPage.UserInfo.Length != 0 ||
+            !tagPage.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal))
+            return null;
+
+        string tag = tagPage.AbsolutePath[prefix.Length..];
+        if (!ReleaseTags.TryParseVersion(tag, out var version)) return null;
+        foreach (string packageName in target.PackageNames)
+        {
+            var package = new Uri($"{ReleasesPage}/download/{tag}/{Uri.EscapeDataString(packageName)}");
+            using var head = new HttpRequestMessage(HttpMethod.Head, package);
+            using var asset = await client.SendAsync(head, HttpCompletionOption.ResponseHeadersRead, token);
+            if (asset.IsSuccessStatusCode && asset.Content.Headers.ContentLength is > 0 and <= MaxPackageBytes)
+                return new(version, tag, tagPage.AbsoluteUri, package, asset.Content.Headers.ContentLength.Value, target);
+        }
+        return null;
     }
 
     internal static AppRelease? FindLatest(JsonElement root,UpdateTarget target,string fallbackPage)
@@ -78,7 +132,7 @@ internal static class UpdateService
             string page=release.GetProperty("html_url").GetString()??fallbackPage;
             string url=asset.GetProperty("browser_download_url").GetString()??throw new InvalidDataException("当前平台安装包链接为空。");
             long bytes=asset.GetProperty("size").GetInt64();
-            if(bytes<=0||bytes>600L*1024*1024)throw new InvalidDataException("当前平台安装包大小超出安全范围。");
+            if(bytes<=0||bytes>MaxPackageBytes)throw new InvalidDataException("当前平台安装包大小超出安全范围。");
             return new(version,tag,page,new Uri(url),bytes,target);
         }
         return null;
@@ -96,7 +150,7 @@ internal static class UpdateService
             using var response=await Client.GetAsync(release.PackageUrl,HttpCompletionOption.ResponseHeadersRead,token);
             response.EnsureSuccessStatusCode();
             long? total=response.Content.Headers.ContentLength;
-            if(total is <=0 or >600L*1024*1024)throw new InvalidDataException("下载包大小异常。");
+            if(total is <=0 or >MaxPackageBytes)throw new InvalidDataException("下载包大小异常。");
             await using(var input=await response.Content.ReadAsStreamAsync(token))
             await using(var output=new FileStream(zip,FileMode.CreateNew,FileAccess.Write,FileShare.None,1024*1024,true))
             {
@@ -104,7 +158,7 @@ internal static class UpdateService
                 while(true)
                 {
                     int count=await input.ReadAsync(buffer,token);if(count==0)break;
-                    received+=count;if(received>600L*1024*1024)throw new InvalidDataException("下载包超过大小限制。");
+                    received+=count;if(received>MaxPackageBytes)throw new InvalidDataException("下载包超过大小限制。");
                     await output.WriteAsync(buffer.AsMemory(0,count),token);
                     if(total.HasValue){int percent=(int)Math.Clamp(received*100/total.Value,0,100);if(percent!=previous){progress?.Report(percent);previous=percent;}}
                 }

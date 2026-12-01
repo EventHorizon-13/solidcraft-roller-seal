@@ -438,7 +438,31 @@ public partial class MainWindow : Window
                 }).Write();
             });
     }
-    void DeleteSelected(object sender,RoutedEventArgs e)=>Guard(()=>RunUndoable(()=>{foreach(var row in GetSelectedRows())table.Rows.Remove(row);}));
+    void DeleteSelected(object sender, RoutedEventArgs e) => Guard(() =>
+    {
+        var selected = GetSelectedRows();
+        if (selected.Length == 0) return;
+
+        int nextIndex = table.Rows.IndexOf(selected[0]);
+        var column = grid.CurrentColumn;
+        RunUndoable(() =>
+        {
+            foreach (var row in selected) table.Rows.Remove(row);
+        });
+
+        grid.UnselectAll();
+        grid.SelectedCells.Clear();
+        UpdateOptionalColumns();
+        if (table.DefaultView.Count == 0) return;
+
+        int index = Math.Min(nextIndex, table.DefaultView.Count - 1);
+        var item = table.DefaultView[index];
+        if (column?.Visibility != Visibility.Visible) column = grid.Columns[0];
+        grid.SelectedItem = item;
+        grid.CurrentCell = new DataGridCellInfo(item, column);
+        grid.ScrollIntoView(item, column);
+        grid.Focus();
+    });
     void CheckRows(object sender,RoutedEventArgs e)=>Guard(()=>SetStatus($"{ModelRules.Validate(GetRows()).Count} 行参数检查通过"));
     void ConfigureDrawing(object sender,RoutedEventArgs e)=>Guard(()=>
     {

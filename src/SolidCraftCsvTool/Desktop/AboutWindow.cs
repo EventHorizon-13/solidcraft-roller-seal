@@ -104,7 +104,12 @@ internal sealed class AboutWindow : Window
             try{UpdateService.StartInstaller(stage);Application.Current.Shutdown();}
             catch{try{Directory.Delete(Path.GetDirectoryName(stage)!,true);}catch{}throw;}
         }
-        catch(Exception ex){status.Text="更新失败";DesktopChrome.Notice(this, "更新失败", ex.Message, warning: true);}
+        catch(Exception ex)
+        {
+            status.Text = "更新失败";
+            DesktopChrome.Notice(this, "更新失败", ex.Message, warning: true,
+                secondaryLabel: "打开发布页", secondaryAction: () => OpenLink(UpdateService.ReleasesUrl));
+        }
         finally{if(IsLoaded){button.IsEnabled=true;button.Content="检查更新";}}
     }
     void ShowNotices()
