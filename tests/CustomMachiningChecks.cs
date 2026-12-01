@@ -52,7 +52,15 @@ internal static class CustomMachiningChecks
             throw new InvalidOperationException("Vertical chain did not survive CSV JSON roundtrip.");
         Reject(() => defaults.DrillPoints(verticalHole with { Vertical = [first,0] }));
         Reject(() => defaults.DrillPoints(verticalHole with { Vertical = [first,height] }));
-        Console.WriteLine("PASS: standard defaults, repeated values, half holes, offsets and vertical hole chains.");
+        var rectangular = legacyHole with { Kind = HoleKind.SquareCounterbore, PocketSize = 30, PocketHeight = 20, Depth = 5, Radius = 3, Vertical = [30,25], Horizontal = [65,40] };
+        if(defaults.DrillPoints(rectangular).Length != 4)
+            throw new InvalidOperationException("Rectangular counterbore rejected valid 25 mm vertical pitch.");
+        Reject(() => defaults.DrillPoints(rectangular with { Horizontal = [65,25] }));
+        Reject(() => defaults.DrillPoints(rectangular with { Radius = 10 }));
+        var restored = CustomMachining.Read(new CustomMachining(Holes:[rectangular]).Write()).Holes![0];
+        if(restored.PocketWidth != 30 || restored.EffectivePocketHeight != 20 || (rectangular with { PocketHeight = null }).EffectivePocketHeight != 30)
+            throw new InvalidOperationException("Rectangular counterbore serialization or square migration failed.");
+        Console.WriteLine("PASS: standard defaults, repeated values, half holes, offsets, vertical hole chains and rectangular counterbores.");
 
         MachiningPlan With(CustomMachining machining) => new(standard with { Machining = machining });
         static void Reject(Action action)
