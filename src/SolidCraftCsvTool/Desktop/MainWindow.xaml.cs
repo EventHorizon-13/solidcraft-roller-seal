@@ -28,8 +28,7 @@ public partial class MainWindow : Window
     {
         this.settings=settings;drawingOptions=settings.drawing??new();appearance=settings.Appearance;
         InitializeComponent();
-        OutputLayout.SizeChanged += (_, _) => ArrangeOutput();
-        Loaded += (_, _) => ArrangeOutput();
+        InitializeInlinePreview();
         MinWidth=Math.Min(MinWidth,SystemParameters.WorkArea.Width);
         MinHeight=Math.Min(MinHeight,SystemParameters.WorkArea.Height);
         Width=RestoreDimension(settings.windowWidth,MinWidth,SystemParameters.WorkArea.Width,1360);
@@ -117,7 +116,7 @@ public partial class MainWindow : Window
         grid.ColumnHeaderStyle=headerStyle;
         grid.ItemsSource=table.DefaultView;InitializeSpreadsheetInteractions();ResolveLocalTemplates();AddRow(ModelRules.DefaultRow());InitializeUndoRedo();
         grid.LoadingRow += (_, e) => e.Row.Header = (e.Row.GetIndex() + 1).ToString(CultureInfo.InvariantCulture);
-        table.DefaultView.ListChanged += (_, _) => { UpdateRowCount(); ScheduleOptionalColumns(); };
+        table.DefaultView.ListChanged += (_, _) => { UpdateRowCount(); ScheduleOptionalColumns(); MarkInlinePreviewStale(); };
         grid.PreviewMouseLeftButtonDown += ToggleGridCheckbox;
         grid.Loaded += (_, _) => AlignHorizontalScrollBar();
         UpdateRowCount();
@@ -370,30 +369,6 @@ public partial class MainWindow : Window
         grid.Focus();
     }));
 
-    void ArrangeOutput()
-    {
-        bool inlineName = OutputLayout.ActualWidth >= 820;
-        int nameColumn = inlineName ? 1 : 0;
-        if (Grid.GetColumn(OutputNameGroup) != nameColumn)
-        {
-            Grid.SetColumn(OutputNameGroup, nameColumn);
-            Grid.SetRow(OutputNameGroup, inlineName ? 0 : 1);
-            Metadata.ColumnDefinitions[1].Width = inlineName ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
-            OutputNameGroup.Margin = inlineName ? new Thickness(10, 0, 0, 0) : new Thickness(0, 4, 0, 0);
-        }
-
-        bool inlineCommands = OutputLayout.ActualWidth >= 1050;
-        int commandRow = inlineCommands ? 1 : 2;
-        if (Grid.GetRow(OutputCommands) != commandRow)
-        {
-            Grid.SetRow(OutputCommands, commandRow);
-            Grid.SetColumn(OutputCommands, inlineCommands ? 1 : 0);
-            Grid.SetColumnSpan(OutputCommands, inlineCommands ? 1 : 2);
-            Grid.SetColumnSpan(Choices, inlineCommands ? 1 : 2);
-            Choices.Margin = inlineCommands ? new Thickness(0, 3, 8, 0) : new Thickness(0, 3, 0, 0);
-        }
-    }
-
     void ToggleLog(object sender, RoutedEventArgs e)
     {
         if (log == null) return;
@@ -467,7 +442,7 @@ public partial class MainWindow : Window
     void ConfigureDrawing(object sender,RoutedEventArgs e)=>Guard(()=>
     {
         var dialog=new SettingsWindow(drawingOptions,appearance){Owner=this};
-        if(dialog.ShowDialog()==true){drawingOptions=dialog.Value;appearance=dialog.Appearance;SaveSettings();Log("设置已保存。");}
+        if(dialog.ShowDialog()==true){drawingOptions=dialog.Value;appearance=dialog.Appearance;SaveSettings();MarkInlinePreviewStale();Log("设置已保存。");}
     });
     void ShowAbout(object sender,RoutedEventArgs e)=>new AboutWindow{Owner=this}.ShowDialog();
     async void PreviewClick(object sender, RoutedEventArgs e) => await RunPreview();
@@ -502,7 +477,7 @@ public partial class MainWindow : Window
             }, token);
             progressBar.Value = rows.Count;
             SetStatus($"已生成 {drawings.Length} 页预览");
-            new DrawingPreviewWindow(this, drawings).ShowDialog();
+            SetInlineDrawings(drawings);
         }
         catch (OperationCanceledException) { SetStatus("已停止预览"); }
         catch (Exception ex) { SetStatus("预览失败"); ShowError(DescribeException(ex)); }
@@ -523,7 +498,7 @@ public partial class MainWindow : Window
     void ShowError(string text)=>DesktopChrome.Notice(this, "请检查", text, warning: true);
     void SetRunning(bool running)
     {
-        Metadata.IsEnabled=!running;Tools.IsEnabled=!running;Info.IsEnabled=!running;Choices.IsEnabled=!running;grid.IsReadOnly=running;
+        Metadata.IsEnabled=!running;Tools.IsEnabled=!running;RowCommands.IsEnabled=!running;Info.IsEnabled=!running;Choices.IsEnabled=!running;grid.IsReadOnly=running;
         run.IsEnabled=!running;runDxf.IsEnabled=!running;stepDrawing.IsEnabled=!running;preview.IsEnabled=!running;stop.IsEnabled=running;ScheduleFillHandleUpdate();
     }
     static string DescribeException(Exception ex)
