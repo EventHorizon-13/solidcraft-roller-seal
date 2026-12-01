@@ -2,11 +2,17 @@
 
 面向标准辊密封零件的参数化建模与工程出图工具。通过参数表或 CSV 批量管理尺寸，自动调用随包提供的 SolidCraft CLI，生成三维模型和加工图文件。
 
-**版本：2.6.3**
+**版本：2.6.4**
 
 **支持平台：** Windows 10/11（x64、ARM64 桌面版）；Linux（amd64、ARM64 命令行版）。目前没有 macOS 桌面版。
 
 [下载最新正式版](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/latest) · [查看所有版本](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases) · [查看构建与 UI 测试](https://github.com/EventHorizon-13/solidcraft-roller-seal/actions)
+
+## 2.6.4 更新日志
+
+- 预览交互与 RefracDraft 0.5.2 对齐：普通滚轮切页，Ctrl+滚轮以鼠标位置缩放，支持高精度滚轮及页码边界保护。
+- Windows 主界面统一深浅色主题、扁平工具栏与线性图标、细网格和单元格选中描边；增大预览工作区，输出按钮等宽排列。
+- 增加内嵌预览滚轮交互回归检查与深浅色截图检查，保留原有建模及导出逻辑。
 
 ## 2.6.3 更新日志
 
@@ -270,7 +276,7 @@
 本地构建桌面项目需要 .NET 10 SDK：
 
 ```powershell
-dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.6.3
+dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.6.4
 ```
 
 第三方组件及许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。项目主页：[GitHub](https://github.com/EventHorizon-13/solidcraft-roller-seal)。

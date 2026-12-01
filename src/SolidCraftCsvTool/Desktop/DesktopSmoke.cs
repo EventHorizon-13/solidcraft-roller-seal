@@ -107,7 +107,7 @@ internal static class DesktopSmoke
         }
         var focused=cells.FirstOrDefault(c=>c.IsKeyboardFocusWithin);
         if(focused==null)throw new InvalidOperationException("选中行没有获得焦点的当前单元格。");
-        if(focused.BorderThickness.Left<2||focused.BorderThickness.Top<2||focused.BorderThickness.Right<2||focused.BorderThickness.Bottom<2)
+        if(focused.BorderThickness.Left<1||focused.BorderThickness.Top<1||focused.BorderThickness.Right<1||focused.BorderThickness.Bottom<1)
             throw new InvalidOperationException("当前单元格的强调边框未显示。");
         if(focused.BorderBrush is not SolidColorBrush focusBorder||focusBorder.Color.A==0)
             throw new InvalidOperationException("当前单元格的强调边框颜色不可见。");
@@ -247,6 +247,19 @@ internal static class DesktopSmoke
             ControlClient.HeadlessExecutable = engine;
             var pages = await Exporter.PreviewAsync([row], template, 0, new Progress<ExportProgress>(), CancellationToken.None);
             previews = pages.Select(p => MachiningDxf.CreatePreview(p, new() { IncludeFrame = false })).ToArray();
+        }
+        // Capture the actual new embedded workspace, not only the legacy preview dialog.
+        if (screenshot != null)
+        {
+            window.SetInlineDrawings(previews);
+            await Settle(window);
+            Capture(window, Path.ChangeExtension(screenshot, "workspace-preview.png"));
+            DesktopApp.SetAppearance(AppearanceMode.Dark);
+            await Settle(window);
+            Capture(window, Path.ChangeExtension(screenshot, "workspace-preview-dark.png"));
+            DesktopApp.SetAppearance(AppearanceMode.Light);
+            window.SetInlineDrawings(Array.Empty<DrawingPreview>());
+            await Settle(window);
         }
         var preview = new DrawingPreviewWindow(window, previews);
         preview.Show();

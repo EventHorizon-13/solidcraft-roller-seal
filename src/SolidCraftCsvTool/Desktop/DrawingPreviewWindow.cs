@@ -57,6 +57,10 @@ internal sealed class DrawingPreviewWindow : Window
             surface.Drawing = drawings[selector.SelectedIndex];
             surface.Fit();
         };
+        surface.PageStepRequested += step =>
+        {
+            if (drawings.Count > 0) selector.SelectedIndex = Math.Clamp(selector.SelectedIndex + step, 0, drawings.Count - 1);
+        };
         selector.SelectedIndex = 0;
         toolbar.Children.Add(selector);
 
@@ -65,7 +69,7 @@ internal sealed class DrawingPreviewWindow : Window
         zoom.Margin = new(10, 0, 0, 0);
         DockPanel.SetDock(zoom, Dock.Right);
         status.Children.Add(zoom);
-        status.Children.Add(DesktopChrome.Secondary("滚轮缩放 · 拖动平移 · F11 全屏"));
+        status.Children.Add(DesktopChrome.Secondary("滚轮切页 · Ctrl+滚轮缩放 · 拖动平移 · F11 全屏"));
         surface.ZoomChanged += value => zoom.Text = $"{value:P0}";
         var footer = DesktopChrome.Footer(status);
         DockPanel.SetDock(footer, Dock.Bottom);
@@ -88,7 +92,7 @@ internal sealed class DrawingPreviewWindow : Window
             actions.Children.Add(button);
         }
 
-        surface.ToolTip = "滚轮缩放，拖动平移，F11 切换全屏";
+        surface.ToolTip = "滚轮切页，Ctrl+滚轮缩放，拖动平移，F11 切换全屏";
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.F11 || e.Key == Key.Escape && expanded) ToggleFullscreen();
@@ -136,16 +140,28 @@ internal sealed class DrawingPreviewWindow : Window
     {
         public DrawingPreview? Drawing { get; set; }
         double zoom = 1;
+        int wheelRemainder;
+        public double Zoom => zoom;
+        public event Action<int>? PageStepRequested;
+        public bool ShowPaper { get; set; }
         Vector pan;
         Point? drag;
         public event Action<double>? ZoomChanged;
         static readonly DependencyProperty PaperProperty = BrushProperty("Paper");
+        static readonly DependencyProperty CanvasProperty = BrushProperty("Canvas");
+        static readonly DependencyProperty SheetProperty = BrushProperty("Sheet");
+        static readonly DependencyProperty SheetInkProperty = BrushProperty("SheetInk");
+        static readonly DependencyProperty SheetDimInkProperty = BrushProperty("SheetDimInk");
         static readonly DependencyProperty InkProperty = BrushProperty("Ink");
         static readonly DependencyProperty DimInkProperty = BrushProperty("DimInk");
 
         public DrawingSurface()
         {
             SetResourceReference(PaperProperty, "DesktopDrawingBackground");
+            SetResourceReference(CanvasProperty, "WorkspaceCanvasBrush");
+            SetResourceReference(SheetProperty, "WorkspacePaperBrush");
+            SetResourceReference(SheetInkProperty, "WorkspacePaperInk");
+            SetResourceReference(SheetDimInkProperty, "WorkspacePaperDimensions");
             SetResourceReference(InkProperty, "DesktopDrawingInk");
             SetResourceReference(DimInkProperty, "DesktopDrawingDimensions");
         }
@@ -182,7 +198,7 @@ internal sealed class DrawingPreviewWindow : Window
 
         protected override void OnRender(DrawingContext dc)
         {
-            dc.DrawRectangle((Brush)GetValue(PaperProperty), null, new Rect(RenderSize));
+            dc.DrawRectangle((Brush)GetValue(ShowPaper ? CanvasProperty : PaperProperty), null, new Rect(RenderSize));
             if (Drawing is not { } drawing || RenderSize.Width < 1 || RenderSize.Height < 1) return;
             var bounds = drawing.Bounds;
             double scale = Math.Min(Math.Max(1, RenderSize.Width - 48) / Math.Max(1, bounds.Width),
@@ -191,9 +207,18 @@ internal sealed class DrawingPreviewWindow : Window
             Point P(Point2 point) => new(origin.X + (point.X - (bounds.MinX + bounds.MaxX) / 2) * scale,
                 origin.Y - (point.Y - (bounds.MinY + bounds.MaxY) / 2) * scale);
 
-            var solid = new Pen((Brush)GetValue(InkProperty), 1.1);
-            var dimension = new Pen((Brush)GetValue(DimInkProperty), .85);
-            var hidden = new Pen((Brush)GetValue(DimInkProperty), .9) { DashStyle = DashStyles.Dash };
+            if (ShowPaper)
+            {
+                // A neutral preview backing, not a fabricated export frame or A4 sheet.
+                var topLeft = P(new Point2(bounds.MinX, bounds.MaxY));
+                var bottomRight = P(new Point2(bounds.MaxX, bounds.MinY));
+                var sheet = new Rect(topLeft, bottomRight);
+                sheet.Inflate(12 * zoom, 12 * zoom);
+                dc.DrawRectangle((Brush)GetValue(SheetProperty), null, sheet);
+            }
+            var solid = new Pen((Brush)GetValue(ShowPaper ? SheetInkProperty : InkProperty), 1.1);
+            var dimension = new Pen((Brush)GetValue(ShowPaper ? SheetDimInkProperty : DimInkProperty), .85);
+            var hidden = new Pen((Brush)GetValue(ShowPaper ? SheetDimInkProperty : DimInkProperty), .9) { DashStyle = DashStyles.Dash };
             foreach (var mark in drawing.Marks)
             {
                 Pen pen = mark.Layer switch { "HIDDEN" => hidden, "DIM" or "TEXT" => dimension, _ => solid };
@@ -242,8 +267,24 @@ internal sealed class DrawingPreviewWindow : Window
         protected override void OnMouseWheel(MouseWheelEventArgs e)
         {
             var at = e.GetPosition(this) - new Point(RenderSize.Width / 2, RenderSize.Height / 2);
-            ZoomBy(Math.Pow(1.2, e.Delta / 120d), at);
+            HandleWheel(e.Delta, (Keyboard.Modifiers & ModifierKeys.Control) != 0, at);
             e.Handled = true;
+        }
+
+        internal void HandleWheel(int delta, bool control, Vector at = default)
+        {
+            if (control)
+            {
+                wheelRemainder = 0;
+                if (Drawing != null && delta != 0) ZoomBy(Math.Pow(delta > 0 ? 1.1 : 0.9, Math.Abs(delta) / 120d), at);
+                return;
+            }
+            // Windows reports 120 per wheel notch; accumulate high-resolution input.
+            if (Math.Sign(wheelRemainder) != Math.Sign(delta)) wheelRemainder = 0;
+            wheelRemainder += delta;
+            int steps = wheelRemainder / 120;
+            wheelRemainder %= 120;
+            if (steps != 0) PageStepRequested?.Invoke(-steps);
         }
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)

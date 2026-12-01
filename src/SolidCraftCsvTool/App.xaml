@@ -7,15 +7,27 @@
   <FontFamily x:Key="DesktopIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
   <SolidColorBrush x:Key="DesktopBackgroundBrush" Color="#F3F3F3"/>
   <SolidColorBrush x:Key="DesktopSurfaceBrush" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="DesktopRowAlternateBrush" Color="#F8FAFC"/>
+  <SolidColorBrush x:Key="DesktopRowAlternateBrush" Color="#FAFAFA"/>
   <SolidColorBrush x:Key="DesktopGridCheckMarkBrush" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="DesktopHeaderBrush" Color="#F8F8F8"/>
-  <SolidColorBrush x:Key="DesktopTextBrush" Color="#202124"/>
-  <SolidColorBrush x:Key="DesktopSecondaryBrush" Color="#565C66"/>
-  <SolidColorBrush x:Key="DesktopBorderBrush" Color="#D8DCE1"/>
+  <SolidColorBrush x:Key="DesktopTextBrush" Color="#1B1B1B"/>
+  <SolidColorBrush x:Key="DesktopSecondaryBrush" Color="#505050"/>
+  <SolidColorBrush x:Key="DesktopBorderBrush" Color="#DEDEDE"/>
   <SolidColorBrush x:Key="DesktopDrawingBackground" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="DesktopDrawingInk" Color="#212733"/>
   <SolidColorBrush x:Key="DesktopDrawingDimensions" Color="#355579"/>
+  <SolidColorBrush x:Key="WorkspaceCanvasBrush" Color="#E9EDF1"/>
+  <SolidColorBrush x:Key="WorkspacePaperBrush" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="WorkspacePaperInk" Color="#212733"/>
+  <SolidColorBrush x:Key="WorkspacePaperDimensions" Color="#355579"/>
+  <SolidColorBrush x:Key="WorkspaceControlBrush" Color="#FEFEFE"/>
+  <SolidColorBrush x:Key="WorkspaceControlHoverBrush" Color="#EAEAEA"/>
+  <SolidColorBrush x:Key="WorkspaceControlPressedBrush" Color="#E0E0E0"/>
+  <SolidColorBrush x:Key="WorkspacePrimaryBrush" Color="#005FB8"/>
+  <SolidColorBrush x:Key="WorkspacePrimaryTextBrush" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="WorkspacePrimaryHoverBrush" Color="#0054A5"/>
+  <SolidColorBrush x:Key="WorkspacePrimaryPressedBrush" Color="#00478A"/>
+  <SolidColorBrush x:Key="WorkspaceMutedBrush" Color="#666666"/>
   <Style x:Key="WorkspaceHeading" TargetType="TextBlock">
    <Setter Property="FontSize" Value="20"/>
    <Setter Property="FontWeight" Value="SemiBold"/>
@@ -30,7 +42,7 @@
    <Setter Property="BorderThickness" Value="1"/>
    <Setter Property="BorderBrush" Value="{DynamicResource DesktopBorderBrush}"/>
    <Setter Property="Background" Value="{DynamicResource DesktopSurfaceBrush}"/>
-   <Setter Property="CornerRadius" Value="4"/>
+   <Setter Property="CornerRadius" Value="8"/>
   </Style>
   <Style x:Key="DesktopGridFlag" TargetType="CheckBox">
    <Setter Property="HorizontalAlignment" Value="Center"/>
@@ -63,17 +75,17 @@
    </Setter>
   </Style>
   <!-- Updated by DesktopApp.SetAppearance; DynamicResource keeps selection colors in sync. -->
-  <SolidColorBrush x:Key="GridSelectionBackgroundBrush" Color="#DDEBFA"/>
-  <SolidColorBrush x:Key="GridSelectionForegroundBrush" Color="#18283D"/>
-  <SolidColorBrush x:Key="GridSelectionBorderBrush" Color="#9CB7D4"/>
-  <SolidColorBrush x:Key="GridCurrentCellBorderBrush" Color="#0067C0"/>
-  <SolidColorBrush x:Key="GridCellBorderBrush" Color="#D1D8E0"/>
-  <SolidColorBrush x:Key="GridActionBackgroundBrush" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="GridActionForegroundBrush" Color="#333333"/>
-  <SolidColorBrush x:Key="TabSelectedBackgroundBrush" Color="#DDEBFA"/>
-  <SolidColorBrush x:Key="TabUnselectedForegroundBrush" Color="#343A40"/>
-  <SolidColorBrush x:Key="TabSelectedBorderBrush" Color="#9CB7D4"/>
-  <SolidColorBrush x:Key="TabIndicatorBrush" Color="#0078D4"/>
-  <SolidColorBrush x:Key="TabHoverBackgroundBrush" Color="#EEF5FC"/>
+  <SolidColorBrush x:Key="GridSelectionBackgroundBrush" Color="#DCECFF"/>
+  <SolidColorBrush x:Key="GridSelectionForegroundBrush" Color="#1B1B1B"/>
+  <SolidColorBrush x:Key="GridSelectionBorderBrush" Color="#005FB8"/>
+  <SolidColorBrush x:Key="GridCurrentCellBorderBrush" Color="#005FB8"/>
+  <SolidColorBrush x:Key="GridCellBorderBrush" Color="#E9E9E9"/>
+  <SolidColorBrush x:Key="GridActionBackgroundBrush" Color="#FEFEFE"/>
+  <SolidColorBrush x:Key="GridActionForegroundBrush" Color="#1B1B1B"/>
+  <SolidColorBrush x:Key="TabSelectedBackgroundBrush" Color="#DCECFF"/>
+  <SolidColorBrush x:Key="TabUnselectedForegroundBrush" Color="#505050"/>
+  <SolidColorBrush x:Key="TabSelectedBorderBrush" Color="#005FB8"/>
+  <SolidColorBrush x:Key="TabIndicatorBrush" Color="#005FB8"/>
+  <SolidColorBrush x:Key="TabHoverBackgroundBrush" Color="#EAEAEA"/>
  </Application.Resources>
 </Application>
