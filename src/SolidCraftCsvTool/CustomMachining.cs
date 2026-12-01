@@ -16,7 +16,12 @@ public sealed record HoleArray(MachiningFace Face, HoleKind Kind, double U, doub
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? Horizontal = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? Diameters = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AutoHorizontal = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? Vertical = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? Vertical = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? PocketHeight = null)
+{
+    [JsonIgnore] public double PocketWidth => PocketSize;
+    [JsonIgnore] public double EffectivePocketHeight => Kind == HoleKind.SquareCounterbore ? PocketHeight ?? PocketSize : PocketSize;
+}
 
 public sealed record CustomMachining(double?[]? RollerDistances = null, FaceCut[]? Cuts = null, HoleArray[]? Holes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? RollerDiameters = null,
@@ -368,7 +373,7 @@ internal sealed class MachiningPlan
         if (hole == null || hole.Face is not (MachiningFace.Front or MachiningFace.Top) || !Enum.IsDefined(hole.Kind))
             throw new InvalidDataException("打孔仅支持主视图和上视图。");
         var (width, height, thickness) = Size(hole.Face);
-        if (!new[] { hole.V, hole.PocketSize, hole.Depth, hole.Radius, hole.PitchV }.All(double.IsFinite))
+        if (!new[] { hole.V, hole.PocketSize, hole.Depth, hole.Radius, hole.PitchV, hole.EffectivePocketHeight }.All(double.IsFinite))
             throw new InvalidDataException("打孔尺寸必须为有限数值。");
         double[] chain = hole.AutoHorizontal ? DefaultDrillChain() : hole.Horizontal ?? LegacyDrillChain(hole);
         double[] vertical = hole.Vertical ?? LegacyVerticalDrillChain(hole);
@@ -378,15 +383,16 @@ internal sealed class MachiningPlan
             throw new InvalidDataException("首孔离左端及水平中心距均须大于 0。");
         double[] diameters = ExpandDiameters(hole.Diameters ?? [hole.Diameter], chain.Length, "通孔");
         if (hole.Kind != HoleKind.Through &&
-            (hole.PocketSize <= diameters.Max() || hole.Depth <= 0 || hole.Depth >= thickness))
+            (Math.Min(hole.PocketWidth, hole.EffectivePocketHeight) <= diameters.Max() || hole.Depth <= 0 || hole.Depth >= thickness))
             throw new InvalidDataException("沉孔外尺寸必须大于每个通孔直径，沉孔深度须大于 0 且小于贯穿厚度。");
-        if (hole.Kind == HoleKind.SquareCounterbore && (hole.Radius < 0 || hole.Radius >= hole.PocketSize / 2))
-            throw new InvalidDataException("四角圆角半径须为 0 或小于方形边长的一半。");
+        if (hole.Kind == HoleKind.SquareCounterbore && (hole.Radius < 0 || hole.Radius >= Math.Min(hole.PocketWidth, hole.EffectivePocketHeight) / 2))
+            throw new InvalidDataException("四角圆角半径须为 0 或小于矩形短边的一半。");
 
-        double[] radii = diameters.Select(d => (hole.Kind == HoleKind.Through ? d : hole.PocketSize) / 2).ToArray();
+        double[] radiiX = diameters.Select(d => (hole.Kind == HoleKind.Through ? d : hole.PocketWidth) / 2).ToArray();
+        double[] radiiY = diameters.Select(d => (hole.Kind == HoleKind.Through ? d : hole.EffectivePocketHeight) / 2).ToArray();
         if (vertical.Any(d => !double.IsFinite(d) || d <= 0))
             throw new InvalidDataException("首排离下边及竖向中心距均须大于 0。");
-        if (vertical.Skip(1).Any(d => d <= 2 * radii.Max()))
+        if (vertical.Skip(1).Any(d => d <= 2 * radiiY.Max()))
             throw new InvalidDataException("竖向中心距必须大于最大的孔外尺寸。");
         var ys = new double[vertical.Length];
         double y = 0;
@@ -398,10 +404,10 @@ internal sealed class MachiningPlan
         for (int i = 0; i < centers.Length; i++)
         {
             centers[i] = x += chain[i];
-            double r = radii[i];
-            if (i > 0 && chain[i] <= r + radii[i - 1])
+            double rx = radiiX[i], ry = radiiY[i];
+            if (i > 0 && chain[i] <= rx + radiiX[i - 1])
                 throw new InvalidDataException($"第 {i}、{i + 1} 列孔相交或相切，请增大水平中心距。");
-            if (x <= r || x + r >= width || ys[0] <= r || lastY + r >= height)
+            if (x <= rx || x + rx >= width || ys[0] <= ry || lastY + ry >= height)
                 throw new InvalidDataException($"第 {i + 1} 列孔超出基体边界，须留有边缘余量。");
         }
         var result = new List<DrillPoint>(vertical.Length * chain.Length);
