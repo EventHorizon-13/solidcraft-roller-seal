@@ -313,7 +313,7 @@ internal static class DesktopSmoke
     static void VerifyCompactWorkspace(MainWindow window)
     {
         var root = (FrameworkElement)window.Content;
-        foreach (string name in new[] { "grid", "output", "outputBase", "preview", "runDxf", "logToggle" })
+        foreach (string name in new[] { "grid", "output", "outputBase", "preview", "runDxf", "runPdf", "runProject", "logToggle" })
         {
             var control = (FrameworkElement)window.FindName(name);
             var bounds = control.TransformToAncestor(root).TransformBounds(new Rect(control.RenderSize));
