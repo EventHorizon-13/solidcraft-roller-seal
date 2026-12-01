@@ -223,6 +223,11 @@ internal static class DesktopSmoke
         await Settle(editor);
         if (!All(editor).OfType<TextBox>().Any(b => b.IsVisible && AutomationProperties.GetName(b) == "水平位置 / 间距（mm）"))
             throw new InvalidOperationException("缺少水平位置与间距输入框。");
+        var vertical = All(editor).OfType<TextBox>().Single(b => b.IsVisible && AutomationProperties.GetName(b) == "竖向位置 / 间距（mm）");
+        vertical.Text = "20,30*2";
+        await Settle(editor);
+        if (All(editor).OfType<TextBox>().Any(b => b.IsVisible && AutomationProperties.GetName(b) is "首排离下边（mm）" or "竖排行数" or "竖排中心距（mm）"))
+            throw new InvalidOperationException("竖向位置仍保留旧的分离输入框。");
         if (screenshot != null)
         {
             Capture(editor, Path.ChangeExtension(screenshot, "machining-compact.png"));
@@ -313,7 +318,7 @@ internal static class DesktopSmoke
     static void VerifyCompactWorkspace(MainWindow window)
     {
         var root = (FrameworkElement)window.Content;
-        foreach (string name in new[] { "grid", "output", "outputBase", "preview", "runDxf", "runPdf", "runProject", "logToggle" })
+        foreach (string name in new[] { "grid", "output", "outputBase", "preview", "runDxf", "runPdf", "runProject", "log" })
         {
             var control = (FrameworkElement)window.FindName(name);
             var bounds = control.TransformToAncestor(root).TransformBounds(new Rect(control.RenderSize));
@@ -364,12 +369,8 @@ internal static class DesktopSmoke
         await Settle(window);
         if (window.Topmost == wasPinned) throw new InvalidOperationException("置顶开关未更新主窗口。");
         pin.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, wasPinned);
-        var logButton = (ToggleButton)window.FindName("logToggle");
-        logButton.IsChecked = true;
         await Settle(window);
         window.VerifyUi();
-        logButton.IsChecked = false;
-        await Settle(window);
         if(Arg("--screenshot") is string normal)
         {
             ((TextBlock)window.FindName("status")).Text = "准备就绪";
@@ -431,7 +432,7 @@ internal static class DesktopSmoke
         if(Math.Abs(reopened.Width-testWidth)>1||Math.Abs(reopened.Height-testHeight)>1)
             throw new InvalidOperationException("主窗口未恢复上次尺寸。");
         window.Width=originalWidth;window.Height=originalHeight;await Settle(window);window.SaveSettings();
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-success.txt"),"PASS: six-row data; WPS-style fill series/copy; bulk column editing; checkbox-header select-all; theme contrast; selected-cell outline and fill handle; selected settings-tab background and indicator; themed update prompt; aligned About dialog; collapsible task log; main/settings/about/update prompt and minimum size; responsive machining layout and preview zoom/fullscreen; window size save/restore.");
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-success.txt"),"PASS: six-row data; WPS-style fill series/copy; bulk column editing; checkbox-header select-all; theme contrast; selected-cell outline and fill handle; selected settings-tab background and indicator; themed update prompt; aligned About dialog; embedded left workspace task log; main/settings/about/update prompt and minimum size; responsive machining layout and preview zoom/fullscreen; window size save/restore.");
         window.Close();
     }
 }
