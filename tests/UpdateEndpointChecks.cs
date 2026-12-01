@@ -15,7 +15,7 @@ internal static class UpdateEndpointChecks
             string package = $"{Releases}/download/{Tag}/{target.PackageNames.Single()}";
             using var client = new HttpClient(new Callback(request =>
             {
-                if (request.RequestUri?.AbsoluteUri == Releases + "/latest" && request.Method == HttpMethod.Get)
+                if (request.RequestUri?.GetLeftPart(UriPartial.Path) == Releases + "/latest" && request.Headers.CacheControl?.NoCache == true && request.RequestUri.Query.Contains("_check=") && request.Method == HttpMethod.Get)
                     return Latest(Tag);
                 if (request.RequestUri?.AbsoluteUri == package && request.Method == HttpMethod.Head)
                 {
@@ -25,7 +25,7 @@ internal static class UpdateEndpointChecks
                 }
                 throw new InvalidOperationException("The normal public release lookup must not use the REST API or download the package.");
             }));
-            var found = await UpdateService.GetLatestAsync(client, target);
+            var found = await UpdateService.GetLatestAsync(client, target, currentVersion: new Version(2,6,1));
             if (found.Tag != Tag || found.PackageUrl.AbsoluteUri != package || found.PackageBytes != Size)
                 throw new InvalidOperationException("Public lookup selected the wrong package.");
         }
@@ -43,8 +43,37 @@ internal static class UpdateEndpointChecks
                     """) }
                 : request.Method == HttpMethod.Get ? Latest("web-8.0") : throw new InvalidOperationException("Web release probed as a desktop package."))))
         {
-            if ((await UpdateService.GetLatestAsync(client, x64)).Tag != "v2.6.1")
+            if ((await UpdateService.GetLatestAsync(client, x64, currentVersion: new Version(2,6,1))).Tag != "v2.6.1")
                 throw new InvalidOperationException("Web Latest hid the desktop release.");
+        }
+
+        // Simulate a cached /latest redirect to the installed version, followed by
+        // a fresh, deliberately unordered release list containing a newer stable build.
+        foreach (string cached in new[] { "v2.6.2", "v2.6.1" })
+        {
+            bool verifiedList = false;
+            using var client = new HttpClient(new Callback(request =>
+            {
+                if (request.RequestUri?.Host == "api.github.com")
+                {
+                    if (request.Headers.CacheControl?.NoCache != true || !request.RequestUri.Query.Contains("_check="))
+                        throw new InvalidOperationException("Release list did not bypass caches.");
+                    verifiedList = true;
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""
+                        [
+                          {"tag_name":"v2.6.2","html_url":"https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/tag/v2.6.2","assets":[{"name":"StandardRollerSeal-windows-amd64.zip","size":140000000,"browser_download_url":"https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/download/v2.6.2/StandardRollerSeal-windows-amd64.zip"}]},
+                          {"tag_name":"v2.6.4","html_url":"https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/tag/v2.6.4","assets":[{"name":"StandardRollerSeal-windows-amd64.zip","size":140000000,"browser_download_url":"https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/download/v2.6.4/StandardRollerSeal-windows-amd64.zip"}]}
+                        ]
+                        """) };
+                }
+                if (request.Method == HttpMethod.Get) return Latest(cached);
+                var asset = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
+                asset.Content.Headers.ContentLength = Size;
+                return asset;
+            }));
+            var found = await UpdateService.GetLatestAsync(client, x64, currentVersion: new Version(2,6,2));
+            if (!verifiedList || found.Tag != "v2.6.4")
+                throw new InvalidOperationException("Stale public redirect hid a newer desktop release.");
         }
 
         foreach (var status in new[] { HttpStatusCode.Forbidden, HttpStatusCode.TooManyRequests })
@@ -55,12 +84,28 @@ internal static class UpdateEndpointChecks
                     : new HttpResponseMessage(HttpStatusCode.NotFound)));
             try
             {
-                await UpdateService.GetLatestAsync(client, x64);
+                await UpdateService.GetLatestAsync(client, x64, currentVersion: new Version(2,6,1));
                 throw new InvalidOperationException("A rate-limited lookup was treated as success.");
             }
             catch (IOException e) when (e.Message.Contains("打开发布页")) { }
         }
-        Console.WriteLine("PASS: public desktop release lookup, x64 and ARM64 package verification, Web Latest fallback and 403/429 download guidance.");
+        using (var client = new HttpClient(new Callback(request =>
+        {
+            if (request.RequestUri?.Host == "api.github.com") return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            if (request.Method == HttpMethod.Get) return Latest(Tag);
+            var asset = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
+            asset.Content.Headers.ContentLength = Size;
+            return asset;
+        })))
+        {
+            try
+            {
+                await UpdateService.GetLatestAsync(client, x64, currentVersion: new Version(2,6,2));
+                throw new InvalidOperationException("Unverified cached current tag was treated as up to date.");
+            }
+            catch (IOException e) when (e.Message.Contains("打开发布页")) { }
+        }
+        Console.WriteLine("PASS: public desktop lookup, platform packages, stale redirect and unordered release list, rate-limited lookup guidance.");
     }
 
     static HttpResponseMessage Latest(string tag) => new(HttpStatusCode.OK)
