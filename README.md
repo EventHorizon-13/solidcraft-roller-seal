@@ -2,11 +2,18 @@
 
 面向标准辊密封零件的参数化建模与工程出图工具。通过参数表或 CSV 批量管理尺寸，自动调用随包提供的 SolidCraft CLI，生成三维模型和加工图文件。
 
-**版本：2.6.4**
+**版本：2.6.5**
 
 **支持平台：** Windows 10/11（x64、ARM64 桌面版）；Linux（amd64、ARM64 命令行版）。目前没有 macOS 桌面版。
 
 [下载最新正式版](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/latest) · [查看所有版本](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases) · [查看构建与 UI 测试](https://github.com/EventHorizon-13/solidcraft-roller-seal/actions)
+
+## 2.6.5 更新日志
+
+- 恢复随主题切换的图纸预览，深色模式采用 #181818 背景，不再使用白色衬底。
+- 精简输出区：并排生成 DXF、生成 PDF，新增全宽导出完整项目（CSV、STEP、DXF、PDF，另保留 SolidCraft 源模型）；移除独立生成 STEP、停止、任务 CSV 和同时导出 PDF 控件。
+- 参数出图自动保存 CSV，相同内容复用，不同内容在未启用覆盖时自动编号；独立 PDF 不输出额外 DXF。保留独立 STEP 批量出图。
+- 修复更新检测误判：规避缓存，必要时复核正式发布列表，按实际版本号排序并显示检测结果。
 
 ## 2.6.4 更新日志
 
@@ -276,7 +283,7 @@
 本地构建桌面项目需要 .NET 10 SDK：
 
 ```powershell
-dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.6.4
+dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.6.5
 ```
 
 第三方组件及许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。项目主页：[GitHub](https://github.com/EventHorizon-13/solidcraft-roller-seal)。
