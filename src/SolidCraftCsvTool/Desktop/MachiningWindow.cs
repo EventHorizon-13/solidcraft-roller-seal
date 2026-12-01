@@ -45,35 +45,32 @@ internal sealed class MachiningWindow : Window
     {
         public string Kind { get; set; } = CustomMachining.HoleNames[0];
         public string Horizontal { get; set; } = "";
-        public string Bottom { get; set; } = "";
+        public string Vertical { get; set; } = "";
         public string Diameters { get; set; } = "8";
         public string PocketSize { get; set; } = "";
         public string Depth { get; set; } = "";
         public string Radius { get; set; } = "";
-        public string Rows { get; set; } = "1";
-        public string VerticalPitch { get; set; } = "";
 
         public HoleArray Read(MachiningFace face)
         {
             var kind = (HoleKind)Array.IndexOf(CustomMachining.HoleNames, Kind);
             bool automatic = string.IsNullOrWhiteSpace(Horizontal);
-            int rows = Integer(Rows, "竖排行数");
-            return new(face, kind, 0, Number(Bottom, "首排离下边"), 0,
+            var vertical = Numbers(Vertical, "竖向位置 / 间距");
+            return new(face, kind, 0, vertical[0], 0,
                 kind == HoleKind.Through ? 0 : Number(PocketSize, "沉孔外尺寸"),
                 kind == HoleKind.Through ? 0 : Number(Depth, "沉孔深度"),
                 kind == HoleKind.SquareCounterbore && !string.IsNullOrWhiteSpace(Radius) ? Number(Radius, "圆角半径") : 0,
-                Rows: rows, PitchV: rows > 1 ? Number(VerticalPitch, "竖排中心距") : 0,
+                Rows: vertical.Length, PitchV: vertical.Length > 1 ? vertical[1] : 0,
                 Horizontal: automatic ? null : Numbers(Horizontal, "水平位置 / 间距"),
-                Diameters: Numbers(Diameters, "通孔直径"), AutoHorizontal: automatic);
+                Diameters: Numbers(Diameters, "通孔直径"), AutoHorizontal: automatic, Vertical: vertical);
         }
 
         public static HoleRow From(HoleArray hole) => new()
         {
             Kind = CustomMachining.HoleNames[(int)hole.Kind],
             Horizontal = hole.AutoHorizontal ? "" : Join(hole.Horizontal ?? MachiningPlan.LegacyDrillChain(hole)),
-            Bottom = F(hole.V), Diameters = Join(hole.Diameters ?? [hole.Diameter]),
-            PocketSize = Value(hole.PocketSize), Depth = Value(hole.Depth), Radius = Value(hole.Radius),
-            Rows = F(hole.Rows), VerticalPitch = Value(hole.PitchV)
+            Vertical = Join(hole.Vertical ?? MachiningPlan.LegacyVerticalDrillChain(hole)), Diameters = Join(hole.Diameters ?? [hole.Diameter]),
+            PocketSize = Value(hole.PocketSize), Depth = Value(hole.Depth), Radius = Value(hole.Radius)
         };
     }
 
@@ -255,7 +252,7 @@ internal sealed class MachiningWindow : Window
         {
             var plan = ReadRollerPlanOrStandard();
             var (width, height, _) = plan.Size(face);
-            rows.Add(new HoleRow { Bottom = F(height / 2), Horizontal = plan.RollerCenters.Length >= 2 ? "" : F(width / 2) });
+            rows.Add(new HoleRow { Vertical = F(height / 2), Horizontal = plan.RollerCenters.Length >= 2 ? "" : F(width / 2) });
             SelectGroup(rows.Count - 1);
         }));
         var remove = Button("删除孔组", () =>
@@ -279,10 +276,8 @@ internal sealed class MachiningWindow : Window
             form.Children[form.Children.Count - 1].SetValue(FrameworkElement.ToolTipProperty, "留空按辊孔中点排布。65,150,130 表示首孔离左端 65，后两段中心距为 150、130。可用 150*3 重复间距。");
             AddInput("通孔直径（mm）", selected.Diameters, v => selected.Diameters = v);
             form.Children[form.Children.Count - 1].SetValue(FrameworkElement.ToolTipProperty, "填写 8,10,8 对应三个孔径。8*3 表示连续三个 Ø8。只填一个值时，各孔用同一直径。");
-            AddInput("首排离下边（mm）", selected.Bottom, v => selected.Bottom = v);
-            AddInput("竖排行数", selected.Rows, v => selected.Rows = v);
-            var pitch = AddInput("竖排中心距（mm）", selected.VerticalPitch, v => selected.VerticalPitch = v);
-            pitch.ToolTip = "多排时填写上下相邻两排的中心距。";
+            AddInput("竖向位置 / 间距（mm）", selected.Vertical, v => selected.Vertical = v);
+            form.Children[form.Children.Count - 1].SetValue(FrameworkElement.ToolTipProperty, "20,30,45 表示首排离下边 20，后两段中心距为 30、45；支持 20,30*2。");
             var pocket = AddInput("沉孔直径 / 边长（mm）", selected.PocketSize, v => selected.PocketSize = v);
             var depth = AddInput("沉孔深度（mm）", selected.Depth, v => selected.Depth = v);
             var radius = AddInput("方孔四角圆角 R（mm）", selected.Radius, v => selected.Radius = v);

@@ -37,7 +37,22 @@ internal static class CustomMachiningChecks
         Reject(() => With(new CustomMachining(RollerChain: MachiningList.ReadChain("60,-1,60"))));
         Reject(() => With(new CustomMachining(RollerChain: MachiningList.ReadChain("-45,120,60"))));
         Reject(() => With(new CustomMachining(RollerChain: MachiningList.ReadChain("-40,120,60"), RollerOffsets: [30, 0])));
-        Console.WriteLine("PASS: standard defaults, repeated values, single/double half holes, signed ends and roller offsets.");
+        var (_, height, _) = defaults.Size(MachiningFace.Top);
+        double first = height / 5, pitch = height / 5;
+        var legacyHole = new HoleArray(MachiningFace.Top,HoleKind.Through,65,first,2,Columns:2,Rows:3,PitchU:120,PitchV:pitch);
+        var verticalHole = legacyHole with { Vertical = [first,pitch,pitch/2] };
+        var actual = defaults.DrillPoints(verticalHole);
+        if (actual.Length != 6 || actual[0].Center.Y != first || actual[2].Center.Y != first+pitch ||
+            Math.Abs(actual[4].Center.Y-(first+pitch+pitch/2)) > 1e-9)
+            throw new InvalidOperationException("Nonuniform vertical hole chain did not reach drill coordinates.");
+        if (!defaults.DrillPoints(legacyHole).SequenceEqual(defaults.DrillPoints(legacyHole with { Vertical = MachiningPlan.LegacyVerticalDrillChain(legacyHole) })))
+            throw new InvalidOperationException("Legacy vertical pitch migration changed geometry.");
+        var serialized = CustomMachining.Read(new CustomMachining(Holes:[verticalHole]).Write());
+        if (!serialized.Holes![0].Vertical!.SequenceEqual(verticalHole.Vertical!))
+            throw new InvalidOperationException("Vertical chain did not survive CSV JSON roundtrip.");
+        Reject(() => defaults.DrillPoints(verticalHole with { Vertical = [first,0] }));
+        Reject(() => defaults.DrillPoints(verticalHole with { Vertical = [first,height] }));
+        Console.WriteLine("PASS: standard defaults, repeated values, half holes, offsets and vertical hole chains.");
 
         MachiningPlan With(CustomMachining machining) => new(standard with { Machining = machining });
         static void Reject(Action action)
