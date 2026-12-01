@@ -248,6 +248,19 @@ internal static class DesktopSmoke
             var pages = await Exporter.PreviewAsync([row], template, 0, new Progress<ExportProgress>(), CancellationToken.None);
             previews = pages.Select(p => MachiningDxf.CreatePreview(p, new() { IncludeFrame = false })).ToArray();
         }
+        // Capture the actual new embedded workspace, not only the legacy preview dialog.
+        if (screenshot != null)
+        {
+            window.SetInlineDrawings(previews);
+            await Settle(window);
+            Capture(window, Path.ChangeExtension(screenshot, "workspace-preview.png"));
+            DesktopApp.SetAppearance(AppearanceMode.Dark);
+            await Settle(window);
+            Capture(window, Path.ChangeExtension(screenshot, "workspace-preview-dark.png"));
+            DesktopApp.SetAppearance(AppearanceMode.Light);
+            window.SetInlineDrawings(Array.Empty<DrawingPreview>());
+            await Settle(window);
+        }
         var preview = new DrawingPreviewWindow(window, previews);
         preview.Show();
         await Settle(preview);
