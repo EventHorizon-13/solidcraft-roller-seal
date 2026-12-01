@@ -1,4 +1,4 @@
-name: Build and release 2.6.2
+name: Build and release 2.6.3
 on:
   workflow_dispatch:
   push:
@@ -35,7 +35,7 @@ jobs:
       - name: Set release identity
         shell: pwsh
         run: |
-          "BUILD_VERSION=2.6.2" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "BUILD_VERSION=2.6.3" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'China Standard Time').ToString('yyyy-MM-dd HH:mm:ss')
           "BUILD_DATE=$date" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Verify semicircle and core regression checks
@@ -137,7 +137,7 @@ jobs:
       - name: Set release identity
         shell: bash
         run: |
-          echo "BUILD_VERSION=2.6.2" >> "$GITHUB_ENV"
+          echo "BUILD_VERSION=2.6.3" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
       - name: Install open-source PDF renderer
         run: npm install --prefix tools/pdf-export --ignore-scripts --no-audit --no-fund
@@ -216,17 +216,18 @@ jobs:
             printf 'Expected four architecture packages, found %s\n' "${#files[@]}"
             exit 1
           fi
-          tag="v2.6.2"
-          title="v2.6.2"
+          tag="v2.6.3"
+          title="v2.6.3"
           cat > dist/release-notes.md <<'EOF'
-          ## v2.6.2
+          ## v2.6.3
 
           ### 变更
 
-          - 更新检查优先使用 GitHub 公开发布页和对应平台的下载包，正常检查无需调用 REST API，查询失败时提供打开发布页的入口。
-          - 删除参数行后选中下一条保留行。没有下一行时选中上一行。
+          - Windows 主界面按 RefracDraft 0.5.2 重构：上方参数表、左下输出区、右下内嵌图纸预览，支持双向拖动分隔条。
+          - 预览工具悬浮在画布上，支持 F5 生成、F11 全窗口预览、Esc 退出；选中任意参数单元格按编号定位对应零件，参数修改后提示重新生成。
+          - 保留原有非标加工、固定列宽、填充、撤销重做和 CSV/STEP/DXF/PDF 输出功能。
 
-          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.6.1...v2.6.2
+          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.6.2...v2.6.3
           EOF
           printf '\n源码提交：%s\n' "$GITHUB_SHA" >> dist/release-notes.md
           if gh release view "$tag" >/dev/null 2>&1; then

@@ -313,9 +313,14 @@ internal static class DesktopSmoke
         var grid = (DataGrid)window.FindName("grid");
         if (grid.Items.Count >= 6)
         {
+            // The split workspace reserves space for preview at minimum size.
+            // Verify that the remaining rows can still be reached by scrolling.
+            grid.ScrollIntoView(grid.Items[5], grid.Columns[0]);
+            grid.UpdateLayout();
             var sixth = grid.ItemContainerGenerator.ContainerFromIndex(5) as DataGridRow;
-            if (sixth == null || sixth.TranslatePoint(new Point(0, sixth.ActualHeight), grid).Y > grid.ActualHeight)
-                throw new InvalidOperationException("最小窗口不能完整显示六行参数。");
+            if (sixth == null || sixth.TranslatePoint(new Point(0, sixth.ActualHeight), grid).Y > grid.ActualHeight + 1)
+                throw new InvalidOperationException("最小窗口无法滚动到第六行参数。");
+            grid.ScrollIntoView(grid.Items[0], grid.Columns[0]);
         }
     }
 
@@ -326,6 +331,7 @@ internal static class DesktopSmoke
         window.LoadSmokeRows();
         window.VerifySpreadsheetInteractions();
         window.VerifyInlineParameterUi();
+        window.VerifyInlinePreviewWorkspace();
         foreach(var mode in new[]{AppearanceMode.Automatic,AppearanceMode.Dark,AppearanceMode.Light})
         {
             DesktopApp.SetAppearance(mode);await Settle(window);window.VerifyUi();VerifyContrast(window);VerifyGridHeaders(window,mode);VerifyGridRows(window);
