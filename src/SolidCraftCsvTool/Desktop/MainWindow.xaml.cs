@@ -29,6 +29,8 @@ public partial class MainWindow : Window
         this.settings=settings;drawingOptions=settings.drawing??new();appearance=settings.Appearance;
         InitializeComponent();
         InitializeInlinePreview();
+        OutputLayout.SizeChanged += (_, _) => ResizeOutputSettings();
+        OutputCommands.SizeChanged += (_, _) => ResizeOutputSettings();
         MinWidth=Math.Min(MinWidth,SystemParameters.WorkArea.Width);
         MinHeight=Math.Min(MinHeight,SystemParameters.WorkArea.Height);
         Width=RestoreDimension(settings.windowWidth,MinWidth,SystemParameters.WorkArea.Width,1360);
@@ -370,11 +372,12 @@ public partial class MainWindow : Window
         grid.Focus();
     }));
 
-    void ToggleLog(object sender, RoutedEventArgs e)
+    void ResizeOutputSettings()
     {
-        if (log == null) return;
-        log.Visibility = logToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        if (log.IsVisible) log.ScrollToEnd();
+        // Reserve a small log viewport even in the minimum-size workspace.
+        double limit = Math.Max(48, OutputLayout.ActualHeight - OutputCommands.ActualHeight - 68);
+        if (Math.Abs(OutputSettingsScroll.MaxHeight - limit) > 1)
+            OutputSettingsScroll.MaxHeight = limit;
     }
 
     void UpdateRowCount() => rowCount.Text = $"{table.Rows.Count} 件  ·  mm";
@@ -734,8 +737,8 @@ public partial class MainWindow : Window
         if(Tools.Children.OfType<Button>().Any(button=>Equals(button.Content,"复制选中")))
             throw new InvalidOperationException("参数工具栏仍显示已移除的“复制选中”操作。");
         ModelRules.Validate(GetRows());
-        if (logToggle.IsChecked == true && (!log.IsVisible || log.ActualHeight < 85))
-            throw new InvalidOperationException("任务日志未展开或可用高度不足。");
+        if (!log.IsVisible || log.ActualHeight <= 0 || !OutputPanel.IsAncestorOf(log))
+            throw new InvalidOperationException("任务日志未嵌入左侧工作区。");
         if(!runPdf.IsEnabled||!runDxf.IsEnabled||!runProject.IsEnabled||!stepDrawing.IsEnabled)throw new InvalidOperationException("初始按钮状态不正确。");
         if(table.Rows.Count==6&&!GetRows().Select(r=>r[0]).SequenceEqual(new[]{"1","2","3","4","5","6"}))throw new InvalidOperationException("编号必须完整且唯一。");
     }
