@@ -20,6 +20,10 @@ public partial class MainWindow : Window
     string displayedStamp=OutputNames.Stamp;
     CancellationTokenSource? cancellation;
     OperationProgressWindow? operationProgress;
+    IntPtr progressOwnerHandle;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    static extern bool EnableWindow(IntPtr handle, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] bool enable);
     DrawingOptions drawingOptions;
     AppearanceMode appearance;
     const int ControlPort=7878;
@@ -596,12 +600,16 @@ public partial class MainWindow : Window
         finally { cancellation?.Dispose(); cancellation = null; SetRunning(false); }
     }
 
-    void BeginOperationProgress(string message,int total,bool tracksPdf)
+    internal void BeginOperationProgress(string message,int total,bool tracksPdf)
     {
         CloseOperationProgress();
         operationProgress=new OperationProgressWindow(this,message,total,tracksPdf);
         operationProgress.Show();
-        IsEnabled=false;
+        // Native modality blocks input without propagating WPF IsEnabled=false
+        // into the DataGrid Fluent template (which otherwise paints white).
+        progressOwnerHandle=new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if(progressOwnerHandle!=IntPtr.Zero)EnableWindow(progressOwnerHandle,false);
+        operationProgress.Activate();
     }
 
     void ReportOperationProgress(ExportProgress progress)
@@ -617,13 +625,15 @@ public partial class MainWindow : Window
         CloseOperationProgress();
     }
 
-    void CloseOperationProgress()
+    internal void CloseOperationProgress()
     {
         if(operationProgress==null)return;
         var window=operationProgress;
         operationProgress=null;
-        IsEnabled=true;
+        if(progressOwnerHandle!=IntPtr.Zero)EnableWindow(progressOwnerHandle,true);
+        progressOwnerHandle=IntPtr.Zero;
         window.Dismiss();
+        Activate();
     }
 
     void PromptOpenOutput(string title,string message,string target,bool directory)
