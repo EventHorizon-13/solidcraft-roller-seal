@@ -12,8 +12,8 @@ internal sealed class SettingsWindow : Window
     readonly DrawingOptions initial;
     readonly AppearanceMode initialAppearance;
     readonly TextBox template=Field(),fonts=Field(),hidden=Field(),viewGap=Field(),margin=Field(),sheetGap=Field();
-    readonly ComboBox styles=new(){MinHeight=32,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(0,4,0,4)};
-    readonly ComboBox appearance=new(){MinWidth=190,MinHeight=32,VerticalContentAlignment=VerticalAlignment.Center};
+    readonly ComboBox styles=new(){MinHeight=28,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(0,3,0,3)};
+    readonly ComboBox appearance=new(){MinWidth=190,MinHeight=28,VerticalContentAlignment=VerticalAlignment.Center};
     readonly CheckBox frame=new(){Content="添加图框与标题栏",Margin=new Thickness(0,8,0,8)};
     readonly Grid titles=new();
     readonly Dictionary<string,TextBox> titleEditors=new(StringComparer.OrdinalIgnoreCase);
@@ -27,14 +27,14 @@ internal sealed class SettingsWindow : Window
         DesktopChrome.Apply(this);
         Title = "设置";
         Width = Math.Min(800, SystemParameters.WorkArea.Width);
-        Height = Math.Min(550, SystemParameters.WorkArea.Height);
+        Height = Math.Min(510, SystemParameters.WorkArea.Height);
         MinWidth = Math.Min(620, Width);
         MinHeight = Math.Min(400, Height);
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Tabs.ItemContainerStyle = DesktopChrome.TabStyle();
         Tabs.Background=Brushes.Transparent;
-        Tabs.Margin = new(20, 0, 20, 12);
+        Tabs.Margin = new(14, 0, 14, 8);
         appearance.ItemsSource=new[]{"自动（跟随系统）","深色","浅色"};appearance.SelectedIndex=(int)mode;
         var general=Rows();Add(general,"外观主题",appearance);
         Page("常规", "外观", "自动模式会跟随 Windows 的深浅色设置。", general);
@@ -62,7 +62,7 @@ internal sealed class SettingsWindow : Window
         buttons.Children.Add(save);
         Content = DesktopChrome.Dialog(Tabs, buttons, DesktopChrome.Header("设置"));
     }
-    static TextBox Field()=>new(){MinHeight=32,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(0,4,0,4)};
+    static TextBox Field()=>new(){MinHeight=28,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(0,3,0,3)};
     static Grid Rows()
     {
         var grid=new Grid();grid.ColumnDefinitions.Add(new(){Width=new GridLength(150)});grid.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});return grid;
@@ -76,12 +76,12 @@ internal sealed class SettingsWindow : Window
     }
     void Page(string tab, string title, string? description, UIElement body)
     {
-        var content = new StackPanel { Margin = new(16, 14, 16, 16) };
+        var content = new StackPanel { Margin = new(12, 9, 12, 12) };
         content.Children.Add(DesktopChrome.Heading(title, 18));
         if (description != null) content.Children.Add(DesktopChrome.Secondary(description));
         var group = DesktopChrome.Surface(body);
-        group.Padding = new(14, 8, 14, 8);
-        group.Margin = new(0, 12, 0, 0);
+        group.Padding = new(10, 5, 10, 5);
+        group.Margin = new(0, 8, 0, 0);
         content.Children.Add(group);
         Tabs.Items.Add(new TabItem
         {

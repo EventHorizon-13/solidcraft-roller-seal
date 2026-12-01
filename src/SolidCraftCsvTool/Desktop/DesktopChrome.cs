@@ -32,7 +32,7 @@ internal static class DesktopChrome
     public static void Apply(Window window)
     {
         window.FontFamily = new FontFamily(FontStack);
-        window.FontSize = 14;
+        window.FontSize = 13;
         window.UseLayoutRounding = true;
         window.SetResourceReference(Control.BackgroundProperty, "DesktopBackgroundBrush");
         window.SetResourceReference(Control.ForegroundProperty, "DesktopTextBrush");
@@ -40,8 +40,8 @@ internal static class DesktopChrome
 
     public static StackPanel Header(string title, string? description = null)
     {
-        var header = new StackPanel { Margin = new(20, 14, 20, 12) };
-        header.Children.Add(Heading(title, 22));
+        var header = new StackPanel { Margin = new(14, 10, 14, 8) };
+        header.Children.Add(Heading(title, 20));
         if (description != null)
         {
             var hint = Secondary(description);
@@ -73,14 +73,14 @@ internal static class DesktopChrome
 
     public static Button Button(string label, bool primary = false)
     {
-        var button = new Button { Content = label, MinHeight = 32, Padding = new(12, 5, 12, 5) };
+        var button = new Button { Content = label, MinHeight = 28, Padding = new(10, 3, 10, 3) };
         if (primary) button.SetResourceReference(FrameworkElement.StyleProperty, "AccentButtonStyle");
         return button;
     }
 
     public static Border Footer(UIElement actions)
     {
-        var footer = new Border { Child = actions, BorderThickness = new(0, 1, 0, 0), Padding = new(20, 12, 20, 12) };
+        var footer = new Border { Child = actions, BorderThickness = new(0, 1, 0, 0), Padding = new(14, 7, 14, 7) };
         footer.SetResourceReference(Border.BorderBrushProperty, "DesktopBorderBrush");
         footer.SetResourceReference(Border.BackgroundProperty, "DesktopHeaderBrush");
         return footer;
@@ -105,7 +105,7 @@ internal static class DesktopChrome
     public static Style TabStyle()
     {
         var style=new Style(typeof(TabItem));
-        style.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(12,6,12,9)));
+        style.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(10,4,10,7)));
         style.Setters.Add(new Setter(Control.BackgroundProperty,Brushes.Transparent));
         style.Setters.Add(new Setter(Control.BorderBrushProperty,Brushes.Transparent));
         style.Setters.Add(new Setter(Control.BorderThicknessProperty,new Thickness(1,1,1,0)));

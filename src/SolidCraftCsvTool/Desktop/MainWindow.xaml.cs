@@ -372,13 +372,26 @@ public partial class MainWindow : Window
 
     void ArrangeOutput()
     {
-        bool compact = OutputLayout.ActualWidth < 970;
-        int row = compact ? 1 : 0;
-        if (Grid.GetRow(Choices) == row && OutputLayout.ColumnDefinitions[1].Width.IsStar != compact) return;
-        Grid.SetRow(Choices, row);
-        Grid.SetColumn(Choices, compact ? 0 : 1);
-        OutputLayout.ColumnDefinitions[1].Width = compact ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
-        Choices.Margin = compact ? new Thickness(0, 4, 0, 0) : new Thickness(16, 0, 0, 0);
+        bool inlineName = OutputLayout.ActualWidth >= 820;
+        int nameColumn = inlineName ? 1 : 0;
+        if (Grid.GetColumn(OutputNameGroup) != nameColumn)
+        {
+            Grid.SetColumn(OutputNameGroup, nameColumn);
+            Grid.SetRow(OutputNameGroup, inlineName ? 0 : 1);
+            Metadata.ColumnDefinitions[1].Width = inlineName ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
+            OutputNameGroup.Margin = inlineName ? new Thickness(10, 0, 0, 0) : new Thickness(0, 4, 0, 0);
+        }
+
+        bool inlineCommands = OutputLayout.ActualWidth >= 1050;
+        int commandRow = inlineCommands ? 1 : 2;
+        if (Grid.GetRow(OutputCommands) != commandRow)
+        {
+            Grid.SetRow(OutputCommands, commandRow);
+            Grid.SetColumn(OutputCommands, inlineCommands ? 1 : 0);
+            Grid.SetColumnSpan(OutputCommands, inlineCommands ? 1 : 2);
+            Grid.SetColumnSpan(Choices, inlineCommands ? 1 : 2);
+            Choices.Margin = inlineCommands ? new Thickness(0, 3, 8, 0) : new Thickness(0, 3, 0, 0);
+        }
     }
 
     void ToggleLog(object sender, RoutedEventArgs e)

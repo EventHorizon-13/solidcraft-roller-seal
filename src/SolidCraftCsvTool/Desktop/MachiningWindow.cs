@@ -108,12 +108,12 @@ internal sealed class MachiningWindow : Window
         MinWidth = Math.Min(610, MaxWidth);
         MinHeight = Math.Min(420, MaxHeight);
         Width = Math.Min(990, MaxWidth);
-        Height = Math.Min(780, MaxHeight);
+        Height = Math.Min(710, MaxHeight);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         DesktopChrome.Apply(this);
         ShowInTaskbar = false;
         tabs.ItemContainerStyle = DesktopChrome.TabStyle();
-        tabs.Margin = new(20, 0, 20, 10);
+        tabs.Margin = new(14, 0, 14, 6);
         tabs.Background = Brushes.Transparent;
 
         var footer = new DockPanel();
@@ -171,6 +171,8 @@ internal sealed class MachiningWindow : Window
         var rotate = new FrameworkElementFactory(typeof(Button));
         rotate.SetBinding(ContentControl.ContentProperty, new Binding(nameof(CutRow.Rotation)) { StringFormat = "↻ {0}°" });
         rotate.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 1, 2, 1));
+        rotate.SetValue(Control.PaddingProperty, new Thickness(6, 2, 6, 2));
+        rotate.SetValue(FrameworkElement.MinHeightProperty, 0d);
         rotate.SetValue(FrameworkElement.ToolTipProperty, "每次逆时针旋转 90°");
         rotate.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((sender, _) =>
         {
@@ -186,6 +188,8 @@ internal sealed class MachiningWindow : Window
         var mirror = new FrameworkElementFactory(typeof(Button));
         mirror.SetBinding(ContentControl.ContentProperty, new Binding(nameof(CutRow.Mirror)) { Converter = new MirrorLabel() });
         mirror.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 1, 2, 1));
+        mirror.SetValue(Control.PaddingProperty, new Thickness(6, 2, 6, 2));
+        mirror.SetValue(FrameworkElement.MinHeightProperty, 0d);
         mirror.SetValue(FrameworkElement.ToolTipProperty, "切换水平镜像");
         mirror.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((sender, _) =>
         {
@@ -207,7 +211,7 @@ internal sealed class MachiningWindow : Window
         {
             var summary = defaultPositions[face] = new TextBlock { TextWrapping = TextWrapping.Wrap };
             pane.Children.Add(Hint(summary));
-            pane.Children.Add(new Expander { Header = "打孔 / 孔组", IsExpanded = true, Content = HoleEditor(face, current), Margin = new(0, 4, 0, 6) });
+            pane.Children.Add(new Expander { Header = "打孔 / 孔组", IsExpanded = true, Content = HoleEditor(face, current), Margin = new(0, 2, 0, 4) });
         }
 
         var cutPanel = Section(cutGrid, "添加切口",
@@ -226,7 +230,7 @@ internal sealed class MachiningWindow : Window
         cutRows.CollectionChanged += (_, _) => QueuePreview();
         cutGrid.CellEditEnding += (_, _) => QueuePreview();
         cutGrid.CurrentCellChanged += (_, _) => QueuePreview();
-        pane.Children.Add(new Expander { Header = "异形切 / 切口", IsExpanded = true, Content = cutPanel, Margin = new(0, 4, 0, 6) });
+        pane.Children.Add(new Expander { Header = "异形切 / 切口", IsExpanded = true, Content = cutPanel, Margin = new(0, 2, 0, 4) });
         tabs.Items.Add(new TabItem { Header = CustomMachining.FaceName(face), Content = PreviewAndEditor(preview, pane) });
     }
 
@@ -235,8 +239,8 @@ internal sealed class MachiningWindow : Window
         var rows = holes[face] = new((current.Holes ?? []).Where(x => x.Face == face).Select(HoleRow.From));
         var groups = new ComboBox { MinWidth = 105, Margin = new(0, 0, 8, 0) };
         var form = new StackPanel();
-        var pane = new StackPanel { Margin = new(8, 4, 8, 8) };
-        var toolbar = new WrapPanel { Margin = new(0, 0, 0, 6) };
+        var pane = new StackPanel { Margin = new(6, 2, 6, 5) };
+        var toolbar = new WrapPanel { Margin = new(0, 0, 0, 4) };
         pane.Children.Add(toolbar);
         pane.Children.Add(form);
         toolbar.Children.Add(groups);
@@ -312,7 +316,7 @@ internal sealed class MachiningWindow : Window
 
     static Grid PreviewAndEditor(FrameworkElement preview, FrameworkElement editor)
     {
-        var layout = new Grid { Margin = new(10, 10, 10, 0) };
+        var layout = new Grid { Margin = new(7, 6, 7, 0) };
         layout.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         layout.ColumnDefinitions.Add(new() { Width = new GridLength(0) });
         layout.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -338,19 +342,19 @@ internal sealed class MachiningWindow : Window
             layout.RowDefinitions[1].Height = wide ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             Grid.SetColumn(scroll, wide ? 1 : 0);
             Grid.SetRow(scroll, wide ? 0 : 1);
-            preview.Margin = wide ? new(0, 0, 14, 0) : new(0, 0, 0, 8);
+            preview.Margin = wide ? new(0, 0, 9, 0) : new(0, 0, 0, 5);
         };
-        preview.Margin = new(0, 0, 0, 8);
+        preview.Margin = new(0, 0, 0, 5);
         return layout;
     }
 
     static FrameworkElement Field(string label, Control input)
     {
-        var panel = new Grid { Margin = new(0, 3, 0, 3) };
+        var panel = new Grid { Margin = new(0, 2, 0, 2) };
         panel.ColumnDefinitions.Add(new() { Width = new GridLength(182) });
         panel.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         panel.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
-        input.MinHeight = 30;
+        input.MinHeight = 27;
         AutomationProperties.SetName(input, label);
         Grid.SetColumn(input, 1);
         panel.Children.Add(input);
@@ -366,7 +370,7 @@ internal sealed class MachiningWindow : Window
 
     static TextBlock Hint(TextBlock text)
     {
-        text.Margin = new(0, 4, 0, 8);
+        text.Margin = new(0, 2, 0, 5);
         text.SetResourceReference(TextBlock.ForegroundProperty, "DesktopSecondaryBrush");
         return text;
     }
@@ -375,15 +379,15 @@ internal sealed class MachiningWindow : Window
     {
         var content = new StackPanel();
         var title = DesktopChrome.Heading("加工预览（示意图）", 16);
-        title.Margin = new(0, 0, 0, 6);
+        title.Margin = new(0, 0, 0, 4);
         content.Children.Add(title);
-        sketch.Height = 126;
+        sketch.Height = 112;
         var drawing = DesktopChrome.Surface(sketch, "DesktopDrawingBackground");
         drawing.ClipToBounds = true;
         content.Children.Add(drawing);
         content.Children.Add(caption);
         var panel = DesktopChrome.Surface(content);
-        panel.Padding = new(10);
+        panel.Padding = new(8);
         panel.VerticalAlignment = VerticalAlignment.Top;
         return panel;
     }
@@ -395,7 +399,7 @@ internal sealed class MachiningWindow : Window
             ItemsSource = source, AutoGenerateColumns = false, CanUserAddRows = false, CanUserDeleteRows = false,
             CanUserReorderColumns = false, CanUserSortColumns = false, GridLinesVisibility = DataGridGridLinesVisibility.Horizontal, AlternationCount = 2,
             HeadersVisibility = DataGridHeadersVisibility.Column, SelectionMode = DataGridSelectionMode.Single,
-            RowHeight = 32, ColumnHeaderHeight = 34, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            RowHeight = 28, ColumnHeaderHeight = 28, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         if (Owner is MainWindow main && main.FindName("grid") is DataGrid sourceGrid)
@@ -416,13 +420,13 @@ internal sealed class MachiningWindow : Window
 
     static FrameworkElement Section(DataGrid grid, string addText, Action add, Action remove, string hint)
     {
-        var layout = new DockPanel { Margin = new(8, 4, 8, 8) };
-        var toolbar = new WrapPanel { Margin = new(0, 0, 0, 6) };
+        var layout = new DockPanel { Margin = new(6, 2, 6, 5) };
+        var toolbar = new WrapPanel { Margin = new(0, 0, 0, 4) };
         toolbar.Children.Add(Button(addText, add));
         toolbar.Children.Add(Button("删除选中", remove));
         DockPanel.SetDock(toolbar, Dock.Top);
         layout.Children.Add(toolbar);
-        var text = new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 6) };
+        var text = new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 4) };
         DockPanel.SetDock(text, Dock.Top);
         layout.Children.Add(text);
         layout.Children.Add(grid);

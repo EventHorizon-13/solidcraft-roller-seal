@@ -309,6 +309,14 @@ internal static class DesktopSmoke
             if (!control.IsVisible || bounds.Width <= 0 || bounds.Height <= 0 || !available.Contains(bounds))
                 throw new InvalidOperationException($"窄窗口中控件 {name} 超出工作区。");
         }
+
+        var grid = (DataGrid)window.FindName("grid");
+        if (grid.Items.Count >= 6)
+        {
+            var sixth = grid.ItemContainerGenerator.ContainerFromIndex(5) as DataGridRow;
+            if (sixth == null || sixth.TranslatePoint(new Point(0, sixth.ActualHeight), grid).Y > grid.ActualHeight)
+                throw new InvalidOperationException("最小窗口不能完整显示六行参数。");
+        }
     }
 
     internal static async Task Run(MainWindow window,string[] args)
