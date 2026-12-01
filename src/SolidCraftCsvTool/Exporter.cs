@@ -171,18 +171,7 @@ public static class Exporter
             {
                 var csvRows=snapshotRows;
                 string stagedCsv=Path.Combine(work,csvName);CsvFiles.Write(stagedCsv,csvRows);
-                string csvTarget=Path.Combine(options.Output,csvName);
-                if(options.ReuseTaskCsv&&!options.Overwrite)
-                {
-                    // Sequential DXF/PDF exports may share the same task CSV. Never overwrite a different one.
-                    for(int suffix=2;File.Exists(csvTarget);suffix++)
-                    {
-                        if(File.ReadAllBytes(csvTarget).SequenceEqual(File.ReadAllBytes(stagedCsv)))break;
-                        csvTarget=Path.Combine(options.Output,Path.GetFileNameWithoutExtension(csvName)+"_"+suffix+".csv");
-                    }
-                    if(!File.Exists(csvTarget))PublishFile(stagedCsv,csvTarget,false);
-                }
-                else PublishFile(stagedCsv,csvTarget,options.Overwrite);
+                string csvTarget=PublishTaskCsv(stagedCsv,Path.Combine(options.Output,csvName),options.Overwrite,options.ReuseTaskCsv);
                 progress.Report(new("当前任务 CSV 已保存："+Path.GetFileName(csvTarget),completed));
             }
             success = true;
@@ -202,6 +191,34 @@ public static class Exporter
     {
         if (value.ValueKind == JsonValueKind.Number) return value.TryGetDouble(out number) && double.IsFinite(number);
         return double.TryParse(value.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out number) && double.IsFinite(number);
+    }
+
+    internal static string PublishTaskCsv(string source, string destination, bool overwrite, bool reuse)
+    {
+        if (!reuse || overwrite)
+        {
+            PublishFile(source,destination,overwrite);
+            return destination;
+        }
+        // Repeated DXF/PDF exports share identical task data; changed data never overwrites an existing CSV.
+        byte[] contents=File.ReadAllBytes(source);
+        string candidate=destination;
+        for(int suffix=2;;suffix++)
+        {
+            if(File.Exists(candidate))
+            {
+                if(File.ReadAllBytes(candidate).SequenceEqual(contents))return candidate;
+            }
+            else
+            {
+                try { PublishFile(source,candidate,false); return candidate; }
+                catch(IOException) when(File.Exists(candidate))
+                {
+                    if(File.ReadAllBytes(candidate).SequenceEqual(contents))return candidate;
+                }
+            }
+            candidate=Path.Combine(Path.GetDirectoryName(destination)!,Path.GetFileNameWithoutExtension(destination)+"_"+suffix+".csv");
+        }
     }
 
     static void PublishFile(string source, string destination, bool overwrite)
