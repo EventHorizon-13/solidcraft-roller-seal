@@ -209,7 +209,13 @@ internal static class DesktopSmoke
                 buttons.Any(b => Equals(b.Content, "添加孔组")) != (tab != 3))
                 throw new InvalidOperationException("异形切或打孔入口与视图不匹配。");
         }
-        await VerifyShiftWheel(editor, All(editor).OfType<DataGrid>().Single(g => g.IsVisible));
+        // An empty WPF DataGrid has no row extent to scroll. Populate the
+        // cut table before testing its horizontal scroll at the minimum width.
+        All(editor).OfType<Button>().Single(b => b.IsVisible && Equals(b.Content, "添加切口"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var cutGrid = All(editor).OfType<DataGrid>().Single(g => g.IsVisible);
+        await Settle(editor);
+        await VerifyShiftWheel(editor, cutGrid);
         tabs.SelectedIndex = 1;
         await Settle(editor);
         All(editor).OfType<Button>().Single(b => b.IsVisible && Equals(b.Content, "添加孔组"))
@@ -273,7 +279,8 @@ internal static class DesktopSmoke
 
     static async Task VerifyShiftWheel(Window window, DataGrid grid)
     {
-        var viewer = All(grid).OfType<ScrollViewer>().First(s => s.ScrollableWidth > 0);
+        var viewer = All(grid).OfType<ScrollViewer>().FirstOrDefault(s => s.ScrollableWidth > 0)
+            ?? throw new InvalidOperationException($"横向滚动测试需要溢出的表格（{window.Title}，{grid.Items.Count} 行）。");
         viewer.ScrollToHorizontalOffset(0);
         await Settle(window);
         double vertical = viewer.VerticalOffset;
