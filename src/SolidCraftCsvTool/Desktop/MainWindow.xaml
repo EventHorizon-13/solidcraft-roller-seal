@@ -5,15 +5,16 @@
  Background="{DynamicResource DesktopBackgroundBrush}" Foreground="{DynamicResource DesktopTextBrush}"
  WindowStartupLocation="CenterScreen" FontFamily="{StaticResource DesktopFont}" FontSize="13"
  UseLayoutRounding="True" Icon="/Assets/AppIcon.png">
- <Grid Background="{DynamicResource DesktopBackgroundBrush}">
+ <Grid x:Name="WorkspaceRoot" Background="{DynamicResource DesktopBackgroundBrush}">
   <Grid.RowDefinitions>
    <RowDefinition Height="Auto"/>
-   <RowDefinition Height="*" MinHeight="110"/>
+   <RowDefinition x:Name="ParameterRow" Height="3*" MinHeight="132"/>
    <RowDefinition Height="Auto"/>
+   <RowDefinition x:Name="PreviewRow" Height="5*" MinHeight="180"/>
    <RowDefinition Height="Auto"/>
   </Grid.RowDefinitions>
 
-  <Border Padding="10,4,10,1" BorderThickness="0,0,0,1"
+  <Border x:Name="CommandBar" Padding="10,4,10,1" BorderThickness="0,0,0,1"
     Background="{DynamicResource DesktopHeaderBrush}" BorderBrush="{DynamicResource DesktopBorderBrush}">
    <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -22,12 +23,7 @@
       <Button Content="导入 CSV" Click="ImportCsv" Padding="8,3" Margin="0,0,4,0"/>
       <Button Content="导出 CSV" Click="ExportCsv" Padding="8,3"/>
      </StackPanel>
-     <StackPanel Orientation="Horizontal" Margin="0,0,8,3">
-      <Button Content="添加行" Click="AddRowClick" Padding="8,3" Margin="0,0,4,0"/>
-      <Button Content="删除行" Click="DeleteSelected" Padding="8,3" Margin="0,0,4,0"/>
-      <Button Content="非标加工…" Click="EditSelectedMachining" Padding="8,3"/>
-     </StackPanel>
-     <StackPanel Orientation="Horizontal" Margin="0,0,6,3">
+      <StackPanel Orientation="Horizontal" Margin="0,0,6,3">
       <Button Content="撤销" Click="UndoRowsClick" ToolTip="Ctrl+Z" Padding="8,3" Margin="0,0,4,0"/>
       <Button Content="重做" Click="RedoRowsClick" ToolTip="Ctrl+Y" Padding="8,3" Margin="0,0,4,0"/>
       <Button Content="检查参数" Click="CheckRows" Padding="8,3"/>
@@ -42,13 +38,20 @@
    </Grid>
   </Border>
 
-  <Border Grid.Row="1" Style="{StaticResource WorkspacePanel}" Margin="10,6,10,5" ClipToBounds="True">
+  <Border x:Name="ParameterPanel" Grid.Row="1" Style="{StaticResource WorkspacePanel}" Margin="8,6,8,0" ClipToBounds="True">
    <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <Border Padding="8,3" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DesktopBorderBrush}">
      <DockPanel>
-      <TextBlock x:Name="rowCount" DockPanel.Dock="Right" Style="{StaticResource WorkspaceHint}" Margin="8,0,0,0"/>
-      <TextBlock Text="参数表" Style="{StaticResource WorkspaceHeading}" FontSize="16"/>
+      <StackPanel x:Name="RowCommands" DockPanel.Dock="Right" Orientation="Horizontal">
+       <Button Content="添加辊密封" Click="AddRowClick" Padding="8,3" Margin="0,0,4,0"/>
+       <Button Content="删除辊密封" Click="DeleteSelected" Padding="8,3" Margin="0,0,4,0"/>
+       <Button Content="非标加工…" Click="EditSelectedMachining" Padding="8,3"/>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+       <TextBlock Text="辊密封参数" Style="{StaticResource WorkspaceHeading}" FontSize="14"/>
+       <TextBlock x:Name="rowCount" Style="{StaticResource WorkspaceHint}" Margin="8,0,0,0"/>
+      </StackPanel>
      </DockPanel>
     </Border>
   <Grid x:Name="GridHost" Grid.Row="1" ClipToBounds="True">
@@ -56,7 +59,7 @@
    HeadersVisibility="All" RowHeaderWidth="32" FrozenColumnCount="1" CanUserReorderColumns="False" AlternationCount="2" SelectionMode="Extended" SelectionUnit="CellOrRowHeader" RowHeight="28" ColumnHeaderHeight="28" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
    Background="{DynamicResource DesktopSurfaceBrush}" Foreground="{DynamicResource DesktopTextBrush}" BorderThickness="0"
    RowBackground="{DynamicResource DesktopSurfaceBrush}" AlternatingRowBackground="{DynamicResource DesktopRowAlternateBrush}"
-   AutomationProperties.Name="辊密封参数表" GridLinesVisibility="Horizontal" EnableRowVirtualization="True" EnableColumnVirtualization="True">
+   AutomationProperties.Name="辊密封参数表" GridLinesVisibility="All" EnableRowVirtualization="True" EnableColumnVirtualization="True">
    <DataGrid.RowStyle>
     <Style TargetType="{x:Type DataGridRow}">
      <Style.Triggers>
@@ -70,7 +73,7 @@
    <DataGrid.CellStyle>
     <Style TargetType="{x:Type DataGridCell}">
      <Setter Property="BorderBrush" Value="{DynamicResource GridCellBorderBrush}"/>
-     <Setter Property="BorderThickness" Value="0,0,0,1"/>
+     <Setter Property="BorderThickness" Value="0,0,1,1"/>
      <Style.Triggers>
       <Trigger Property="IsSelected" Value="True">
        <Setter Property="Background" Value="{DynamicResource GridSelectionBackgroundBrush}"/>
@@ -110,46 +113,69 @@
    </Grid>
   </Border>
 
-  <Border Grid.Row="2" Style="{StaticResource WorkspacePanel}" Margin="10,0,10,5" Padding="8,4">
-   <Grid x:Name="OutputLayout">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <Grid x:Name="Metadata" Grid.ColumnSpan="2">
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
-     <Grid>
-      <Grid.ColumnDefinitions><ColumnDefinition Width="80"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <Label Content="输出文件夹" Padding="0" VerticalAlignment="Center" Target="{Binding ElementName=output}"/>
-      <TextBox x:Name="output" Grid.Column="1" MinHeight="26" Padding="6,2" VerticalContentAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-      <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="4,0,0,0">
-       <Button x:Name="chooseOutput" Content="选择…" MinHeight="26" Padding="8,3" Click="ChooseOutput"/>
-       <Button Content="打开" MinHeight="26" Padding="8,3" Margin="4,0,0,0" Click="OpenOutput"/>
+  <GridSplitter x:Name="WorkspaceSplitter" Grid.Row="2" Height="6" HorizontalAlignment="Stretch"
+    Background="Transparent" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ShowsPreview="True"/>
+  <Grid x:Name="LowerWorkspace" Grid.Row="3" Margin="8,0,8,6">
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition x:Name="OutputColumn" Width="294" MinWidth="236"/>
+    <ColumnDefinition x:Name="SplitColumn" Width="6"/>
+    <ColumnDefinition Width="*" MinWidth="240"/>
+   </Grid.ColumnDefinitions>
+   <Border x:Name="OutputPanel" Style="{StaticResource WorkspacePanel}" Padding="10,6">
+    <Grid x:Name="OutputLayout">
+     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel>
+       <StackPanel x:Name="Metadata">
+        <Label Content="工作目录" Padding="0,0,0,2" Target="{Binding ElementName=output}"/>
+        <DockPanel>
+         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,0,0">
+          <Button x:Name="chooseOutput" Content="选择…" Padding="6,2" Click="ChooseOutput"/>
+          <Button Content="打开" Padding="6,2" Margin="4,0,0,0" Click="OpenOutput"/>
+         </StackPanel>
+         <TextBox x:Name="output" MinHeight="26" Padding="5,2" VerticalContentAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </DockPanel>
+        <Label Content="文件名" Padding="0,5,0,2" Target="{Binding ElementName=outputBase}"/>
+        <TextBox x:Name="outputBase" MinHeight="26" Padding="5,2" VerticalContentAlignment="Center" ToolTip="组合 STEP、DXF 和 PDF 共用此文件名。"/>
+        <Button x:Name="titleSettings" Content="标题栏 / 图纸设置…" Click="ConfigureDrawing" Margin="0,6,0,2" HorizontalAlignment="Stretch"/>
+       </StackPanel>
+       <WrapPanel x:Name="Choices" Margin="0,2,0,0" AutomationProperties.Name="导出选项">
+        <CheckBox x:Name="combined" Content="合并 STEP" IsChecked="True" Margin="0,1,8,1"/>
+        <CheckBox x:Name="taskCsv" Content="导出任务 CSV" IsChecked="True" Margin="0,1,8,1"/>
+        <CheckBox x:Name="overwrite" Content="覆盖已有文件" Margin="0,1,8,1"/>
+        <CheckBox x:Name="openDxf" Content="完成后打开 DXF" Margin="0,1,8,1"/>
+        <CheckBox x:Name="exportPdf" Content="同时导出 PDF" Margin="0,1,0,1"/>
+       </WrapPanel>
       </StackPanel>
-     </Grid>
-     <DockPanel x:Name="OutputNameGroup" Grid.Row="1" Margin="0,4,0,0">
-      <Label Content="自定义文件名" DockPanel.Dock="Left" Width="80" Padding="0" VerticalAlignment="Center" Target="{Binding ElementName=outputBase}"/>
-      <TextBox x:Name="outputBase" MinHeight="26" Padding="6,2" VerticalContentAlignment="Center"
-       ToolTip="组合 STEP、DXF 和 PDF 共用此文件名。"/>
-     </DockPanel>
+     </ScrollViewer>
+     <WrapPanel x:Name="OutputCommands" Grid.Row="1" Margin="0,4,0,0">
+      <Button x:Name="runDxf" Content="生成 DXF" Style="{DynamicResource AccentButtonStyle}" Padding="8,3" Margin="0,0,4,4" Click="RunDxfClick"/>
+      <Button x:Name="run" Content="生成 STEP" Padding="8,3" Margin="0,0,4,4" Click="RunExportClick"/>
+      <Button x:Name="stepDrawing" Content="STEP 批量出图" Padding="8,3" Margin="0,0,4,0" Click="StepDrawingClick"/>
+      <Button x:Name="stop" Content="停止" Padding="8,3" IsEnabled="False" Click="StopClick"/>
+     </WrapPanel>
     </Grid>
-    <WrapPanel x:Name="Choices" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,3,0,0" VerticalAlignment="Center" AutomationProperties.Name="导出选项">
-     <CheckBox x:Name="combined" Content="合并 STEP" IsChecked="True" MinHeight="24" Margin="0,1,8,1"/>
-     <CheckBox x:Name="taskCsv" Content="导出任务 CSV" IsChecked="True" MinHeight="24" Margin="0,1,8,1"/>
-     <CheckBox x:Name="overwrite" Content="覆盖已有文件" MinHeight="24" Margin="0,1,8,1"/>
-     <CheckBox x:Name="openDxf" Content="完成后打开 DXF" MinHeight="24" Margin="0,1,8,1"/>
-     <CheckBox x:Name="exportPdf" Content="同时导出 PDF" MinHeight="24" Margin="0,1,0,1"/>
-    </WrapPanel>
-    <WrapPanel x:Name="OutputCommands" Grid.Row="2" Grid.ColumnSpan="2" HorizontalAlignment="Right" Margin="0,3,0,0">
-     <Button x:Name="stepDrawing" Content="STEP 批量出图" Click="StepDrawingClick" Padding="9,3" Margin="0,0,4,1"/>
-     <Button x:Name="preview" Content="预览 (F5)" Padding="9,3" Margin="0,0,4,1" Click="PreviewClick"/>
-     <Button x:Name="run" Content="生成 STEP" Padding="9,3" Margin="0,0,4,1" Click="RunExportClick"/>
-     <Button x:Name="runDxf" Content="生成 DXF" Style="{DynamicResource AccentButtonStyle}" Padding="9,3" Margin="0,0,4,1" Click="RunDxfClick"/>
-     <Button x:Name="stop" Content="停止" Padding="9,3" Margin="0,0,0,1" IsEnabled="False" Click="StopClick"/>
-    </WrapPanel>
-   </Grid>
-  </Border>
+   </Border>
+   <GridSplitter x:Name="OutputSplitter" Grid.Column="1" Width="6" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"
+    Background="Transparent" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ShowsPreview="True"/>
+   <Border x:Name="PreviewPanel" Grid.Column="2" Style="{StaticResource WorkspacePanel}" ClipToBounds="True">
+    <Grid x:Name="PreviewHost" ClipToBounds="True">
+     <TextBlock x:Name="PreviewHint" Text="点击「生成预览」或按 F5" Style="{StaticResource WorkspaceHint}"
+      HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+     <Border x:Name="PreviewTools" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6"
+      Background="{DynamicResource DesktopSurfaceBrush}" BorderBrush="{DynamicResource DesktopBorderBrush}" BorderThickness="1" CornerRadius="4" Padding="4">
+      <StackPanel Orientation="Horizontal">
+       <ComboBox x:Name="PreviewSelector" MinWidth="76" MaxWidth="150" Margin="0,0,4,0" Visibility="Collapsed" AutomationProperties.Name="预览零件"/>
+       <Button x:Name="preview" Content="生成预览" Style="{DynamicResource AccentButtonStyle}" Padding="8,3" Margin="0,0,4,0" Click="PreviewClick" ToolTip="生成预览 (F5)"/>
+       <Button x:Name="PreviewExpand" Content="⛶" Width="32" Padding="4,2" Click="ToggleInlinePreviewClick" ToolTip="全窗口预览 (F11)" AutomationProperties.Name="全窗口预览"/>
+      </StackPanel>
+     </Border>
+     <TextBlock x:Name="PreviewState" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Style="{StaticResource WorkspaceHint}" IsHitTestVisible="False"/>
+    </Grid>
+   </Border>
+  </Grid>
 
-  <Border Grid.Row="3" Padding="10,2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DesktopBorderBrush}"
+  <Border x:Name="StatusPanel" Grid.Row="4" Padding="10,2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DesktopBorderBrush}"
    Background="{DynamicResource DesktopHeaderBrush}">
    <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
