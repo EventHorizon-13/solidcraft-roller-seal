@@ -62,9 +62,9 @@ internal static class CustomMachiningModel
                     Point2 p = drill.Center;
                     if (pocket && hole.Kind == HoleKind.SquareCounterbore)
                     {
-                        double r = hole.PocketSize / 2;
-                        var p0 = new[] { p.X - r, p.Y - r };
-                        var p1 = new[] { p.X + r, p.Y + r };
+                        double rx = hole.PocketWidth / 2, ry = hole.EffectivePocketHeight / 2;
+                        var p0 = new[] { p.X - rx, p.Y - ry };
+                        var p1 = new[] { p.X + rx, p.Y + ry };
                         if (hole.Radius > 0)
                             await client.ExecuteAsync("sketch.rectangle.rounded", new { p0, p1, radius = hole.Radius });
                         else
