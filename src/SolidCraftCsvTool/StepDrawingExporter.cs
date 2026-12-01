@@ -92,12 +92,12 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
         }
     }
 
-    internal static void ValidateOutputTargets(string outputFolder, DrawingOptions drawingOptions, bool exportPdf)
+    internal static void ValidateOutputTargets(string outputFolder, DrawingOptions drawingOptions, bool exportPdf, bool exportDxf = true)
     {
         drawingOptions.Validate();
         string destination = Path.GetFullPath(outputFolder);
         string outputPath = Path.Combine(destination, drawingOptions.ResolvedFileName);
-        if (!drawingOptions.OverwriteOutput && File.Exists(outputPath))
+        if (exportDxf && !drawingOptions.OverwriteOutput && File.Exists(outputPath))
             throw new IOException("汇总 DXF 已存在，未覆盖原文件：" + outputPath);
         if (exportPdf)
         {
@@ -137,7 +137,7 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
     }
 
     internal static async Task WritePagesAsync(IReadOnlyList<StepDrawingPage> pages, string outputFolder, string work,
-        IProgress<ExportProgress> progress, CancellationToken cancellation, DrawingOptions drawingOptions, bool exportPdf)
+        IProgress<ExportProgress> progress, CancellationToken cancellation, DrawingOptions drawingOptions, bool exportPdf, bool exportDxf = true)
     {
         if (pages.Count == 0) throw new InvalidDataException("没有可排版的三视图。");
         string destination = Path.GetFullPath(outputFolder);
@@ -150,8 +150,11 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
         {
             cancellation.ThrowIfCancellationRequested();
             string staged = Path.Combine(work, outputName);
-            progress.Report(new($"正在将 {pages.Count} 张加工图排版到一个 DXF…", pages.Count - 1));
-            MachiningDxf.WriteCombined(staged, pages, drawingOptions);
+            if(exportDxf)
+            {
+                progress.Report(new($"正在将 {pages.Count} 张加工图排版到一个 DXF…", pages.Count - 1));
+                MachiningDxf.WriteCombined(staged, pages, drawingOptions);
+            }
             if (exportPdf)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -167,12 +170,12 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
                 await PdfExportService.ExportAsync(pdfPages, stagedPdf, drawingOptions.FontDirectory, work, progress, cancellation);
             }
             cancellation.ThrowIfCancellationRequested();
-            if (!drawingOptions.OverwriteOutput && File.Exists(outputPath)) throw new IOException("目标文件在出图期间出现，未覆盖原文件：" + outputPath);
+            if (exportDxf && !drawingOptions.OverwriteOutput && File.Exists(outputPath)) throw new IOException("目标文件在出图期间出现，未覆盖原文件：" + outputPath);
             if (exportPdf && !drawingOptions.OverwriteOutput && File.Exists(pdfOutputPath)) throw new IOException("PDF 目标文件在出图期间出现，未覆盖原文件：" + pdfOutputPath);
             if (stagedPdf != null) { File.Move(stagedPdf, pdfOutputPath, drawingOptions.OverwriteOutput); stagedPdf = null; }
-            File.Move(staged, outputPath, drawingOptions.OverwriteOutput);
+            if(exportDxf)File.Move(staged, outputPath, drawingOptions.OverwriteOutput);
             progress.Report(new(exportPdf
-                ? $"已保存汇总 DXF 和 A4 PDF：{outputName}（{pages.Count} 页）"
+                ? $"已保存{(exportDxf?"汇总 DXF 和 ":"")}A4 PDF：{Path.GetFileName(pdfOutputPath)}（{pages.Count} 页）"
                 : $"已保存汇总 DXF：{outputName}（含 {pages.Count} 张加工图）", pages.Count));
         }
         finally
