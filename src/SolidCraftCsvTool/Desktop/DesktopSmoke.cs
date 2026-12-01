@@ -328,6 +328,10 @@ internal static class DesktopSmoke
                 throw new InvalidOperationException($"窄窗口中控件 {name} 超出工作区。");
         }
 
+        var choices = (StackPanel)window.FindName("Choices");
+        var flags = choices.Children.OfType<CheckBox>().ToArray();
+        if(flags.Length!=2 || choices.Orientation!=Orientation.Horizontal || !Equals(flags[0].Content,"覆盖文件") || !Equals(flags[1].Content,"合并 STEP"))
+            throw new InvalidOperationException("导出选项未统一为同一行两个复选框。");
         var grid = (DataGrid)window.FindName("grid");
         if (grid.Items.Count >= 6)
         {
@@ -350,6 +354,21 @@ internal static class DesktopSmoke
         window.VerifySpreadsheetInteractions();
         window.VerifyInlineParameterUi();
         window.VerifyInlinePreviewWorkspace();
+        var operation = new OperationProgressWindow(window,"正在整理参数…",4,true);
+        try
+        {
+            operation.Show();await Settle(operation);
+            operation.Report(new("正在生成模型",2));
+            if(operation.ProgressValue!=225)throw new InvalidOperationException("模型阶段进度错误。");
+            operation.Report(new("正在渲染 PDF",PdfDone:2,PdfTotal:4));
+            if(operation.ProgressValue!=700)throw new InvalidOperationException("PDF 页数进度错误。");
+            operation.Report(new("日志消息"));
+            if(operation.ProgressValue!=700)throw new InvalidOperationException("日志导致进度回退。");
+            if(Arg("--screenshot") is string progressScreenshot)Capture(operation,Path.ChangeExtension(progressScreenshot,"progress.png"));
+            operation.Finish("已完成");
+            if(operation.ProgressValue!=1000)throw new InvalidOperationException("任务完成进度不是 100%。");
+        }
+        finally { operation.Dismiss(); }
         foreach(var mode in new[]{AppearanceMode.Automatic,AppearanceMode.Dark,AppearanceMode.Light})
         {
             DesktopApp.SetAppearance(mode);await Settle(window);window.VerifyUi();VerifyContrast(window);VerifyGridHeaders(window,mode);VerifyGridRows(window);
