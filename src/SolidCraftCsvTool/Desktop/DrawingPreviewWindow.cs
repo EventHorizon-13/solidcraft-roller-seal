@@ -132,7 +132,7 @@ internal sealed class DrawingPreviewWindow : Window
         surface.Fit();
     }
 
-    sealed class DrawingSurface : FrameworkElement
+    internal sealed class DrawingSurface : FrameworkElement
     {
         public DrawingPreview? Drawing { get; set; }
         double zoom = 1;
