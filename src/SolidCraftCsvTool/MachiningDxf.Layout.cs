@@ -194,11 +194,11 @@ internal static partial class MachiningDxf
                     : "沉 "+w.FormatDimension(hole.PocketWidth)+"×"+w.FormatDimension(hole.EffectivePocketHeight)+" 深"+w.FormatDimension(hole.Depth)+(hole.Radius>0?" R"+w.FormatDimension(hole.Radius):"")]
                 : [diameter];
             double width=lines.Max(line=>TextWidth(line,h));
-            double blockHeight=lines.Length*h*1.35;
+            double blockHeight=pocket?h*2.9:h*1.2;
             var candidates=new List<(Point2 Tip,Point2 Elbow,Point2 Text,Box2 Box,double Score)>();
             // Prefer compact placement beside the feature, not above the entire view.
             foreach(int side in new[]{1,-1})
-                for(int lane=0;lane<Math.Max(8,marks.Count+2);lane++)
+                for(int lane=0;lane<16;lane++)
                     foreach(int vertical in new[]{1,-1})
                     {
                         double dx=rx+h*2+lane*h*.65;
@@ -207,7 +207,7 @@ internal static partial class MachiningDxf
                         // including rectangular pockets with unequal sides.
                         var tip=new Point2(c.X+side*rx,c.Y);
                         var elbow=new Point2(c.X+side*dx,c.Y+dy);
-                        var center=new Point2(elbow.X+side*(width/2+h*.5),elbow.Y+(lines.Length-1)*h*.55);
+                        var center=new Point2(elbow.X+side*(width/2+h*.5),elbow.Y);
                         var box=new Box2(center.X-width/2,center.Y-blockHeight/2,center.X+width/2,center.Y+blockHeight/2);
                         if(features.Any(f=>Overlaps(box,f))||occupied.Any(f=>Overlaps(box,f)))continue;
                         double outside=Math.Max(0,view.Min.X-box.MinX)+Math.Max(0,box.MaxX-view.Max.X)+
