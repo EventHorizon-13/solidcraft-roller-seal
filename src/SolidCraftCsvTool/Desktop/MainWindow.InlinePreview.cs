@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace SolidCraftCsvTool;
 
@@ -26,6 +27,17 @@ public partial class MainWindow
             ShowInlineDrawing(PreviewSelector.SelectedIndex);
         };
         grid.CurrentCellChanged += (_, _) => LocateInlineDrawing();
+        grid.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (e.OriginalSource is not DependencyObject source) return;
+            for (DependencyObject? element = source; element != null;)
+            {
+                if (element is DataGridCell) { LocateInlineDrawing(); return; }
+                if (element == grid) return;
+                element = element is Visual || element is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
+            }
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.F11 || (e.Key == Key.Escape && inlineExpanded))
@@ -86,6 +98,46 @@ public partial class MainWindow
             .Where(i => string.Equals(inlineDrawings[i].Name, id, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (matching.Length == 1 && PreviewSelector.SelectedIndex != matching[0])
             PreviewSelector.SelectedIndex = matching[0];
+    }
+
+    internal void VerifyInlinePreviewWorkspace()
+    {
+        var previousCell = grid.CurrentCell;
+        var previousDrawings = inlineDrawings;
+        var previousIndex = PreviewSelector.SelectedIndex;
+        bool previousStale = inlineStale;
+        try
+        {
+            if (grid.Items.Count == 0) throw new InvalidOperationException("预览联动测试缺少参数行。");
+            var row = (DataRowView)grid.Items[0];
+            string id = Convert.ToString(row.Row["编号"]) ?? "";
+            SetInlineDrawings([
+                new DrawingPreview("other", new(0, 0, 100, 50), []),
+                new DrawingPreview(id, new(0, 0, 100, 50), [])
+            ]);
+            grid.CurrentCell = new DataGridCellInfo(row, grid.Columns[1]);
+            LocateInlineDrawing();
+            if (PreviewSelector.SelectedIndex != 1 || inlineSurface.Drawing?.Name != id)
+                throw new InvalidOperationException("普通参数单元格没有定位到对应预览。");
+            MarkInlinePreviewStale();
+            if (!inlineStale || string.IsNullOrWhiteSpace(PreviewState.Text))
+                throw new InvalidOperationException("过期预览缺少提示。");
+            ToggleInlinePreview();
+            if (!inlineExpanded || ParameterPanel.Visibility != Visibility.Collapsed || OutputPanel.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("全窗口预览没有隐藏非预览区。");
+            ToggleInlinePreview();
+            if (inlineExpanded || ParameterPanel.Visibility != Visibility.Visible || OutputPanel.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("退出全窗口预览没有恢复工作区。");
+        }
+        finally
+        {
+            if (inlineExpanded) ToggleInlinePreview();
+            grid.CurrentCell = previousCell;
+            SetInlineDrawings(previousDrawings);
+            if (previousIndex >= 0 && previousIndex < previousDrawings.Count)
+                PreviewSelector.SelectedIndex = previousIndex;
+            if (previousStale) MarkInlinePreviewStale();
+        }
     }
 
     void ToggleInlinePreviewClick(object sender, RoutedEventArgs e) => ToggleInlinePreview();
