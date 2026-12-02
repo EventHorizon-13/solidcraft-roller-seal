@@ -328,10 +328,18 @@ internal static class DesktopSmoke
                 throw new InvalidOperationException($"窄窗口中控件 {name} 超出工作区。");
         }
 
-        var choices = (StackPanel)window.FindName("Choices");
-        var flags = choices.Children.OfType<CheckBox>().ToArray();
-        if(flags.Length!=2 || choices.Orientation!=Orientation.Horizontal || !Equals(flags[0].Content,"覆盖文件") || !Equals(flags[1].Content,"合并 STEP"))
-            throw new InvalidOperationException("导出选项未统一为同一行两个复选框。");
+        var actions=(Grid)window.FindName("DrawingCommands");
+        var title=(Button)window.FindName("titleSettings");
+        var step=(Button)window.FindName("stepDrawing");
+        if(actions.Children.Count!=2||Grid.GetColumn(title)!=0||Grid.GetColumn(step)!=1||
+            !Equals(title.Content,"标题栏/图纸设置")||!Equals(step.Content,"STEP 批量出图"))
+            throw new InvalidOperationException("图纸设置与 STEP 批量出图未同行排列。");
+        var log=(TextBox)window.FindName("log");
+        if(log.TextWrapping!=TextWrapping.NoWrap||log.HorizontalScrollBarVisibility!=ScrollBarVisibility.Auto||
+            All(window).OfType<TextBlock>().Any(v=>v.IsVisible&&v.Text=="任务日志"))
+            throw new InvalidOperationException("日志标题或自动换行未移除。");
+        if(All(window).OfType<CheckBox>().Any(v=>v.IsVisible&&(Equals(v.Content,"覆盖文件")||Equals(v.Content,"合并 STEP"))))
+            throw new InvalidOperationException("导出选项仍显示在主窗口。");
         var grid = (DataGrid)window.FindName("grid");
         if (grid.Items.Count >= 6)
         {
@@ -436,7 +444,10 @@ internal static class DesktopSmoke
         }
         if(Arg("--settings-screenshot") is string settings)
         {
-            var dialog=new SettingsWindow(new(),AppearanceMode.Automatic){Owner=window};dialog.Show();
+            var dialog=new SettingsWindow(new(),AppearanceMode.Automatic,true,false){Owner=window};dialog.Show();
+            await Settle(dialog);
+            if(!dialog.OverwriteFiles||dialog.CombineStep||!All(dialog).OfType<CheckBox>().Any(v=>v.IsVisible&&Equals(v.Content,"覆盖文件"))||!All(dialog).OfType<CheckBox>().Any(v=>v.IsVisible&&Equals(v.Content,"合并 STEP")))
+                throw new InvalidOperationException("常规设置未正确加载导出选项。");
             foreach(var mode in new[]{AppearanceMode.Light,AppearanceMode.Dark})
             {
                 DesktopApp.SetAppearance(mode);
