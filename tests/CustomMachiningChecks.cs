@@ -156,27 +156,17 @@ internal static class CustomMachiningChecks
         Check(pages.Count == 4 && Math.Abs(pages[0].Front.Bounds.Width - pages[1].Front.Bounds.Width - 60) < .1,
             "custom length must reach CAD projections and not leak into the next row");
         var page = MachiningDxf.CreatePreview(pages[0], new() { IncludeFrame = false });
-        Check(page.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("四角 R3")) &&
-            page.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("左距 215  下距 18  Ø10")) &&
-            page.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("左距 200  Ø86  偏移 -7")),
-            "preview contains hole and array annotations");
-        var paths = page.Marks.OfType<PreviewPath>().Where(p => p.Layer == "DIM" && p.Points.Count == 2).ToArray();
-        var arcs = page.Marks.OfType<PreviewArc>().Where(a => a.Layer == "VISIBLE").ToArray();
-        foreach (string id in new[] { "F6", "T1", "R2" })
-        {
-            var label = page.Marks.OfType<PreviewLabel>().Single(p => p.Text == id);
-            var leader = paths.Single(p => Math.Abs(p.Points[1].X - label.Position.X) < 1e-6 &&
-                Math.Abs(p.Points[1].Y - label.Position.Y + label.Height * .7) < 1e-6);
-            var tip = leader.Points[0];
-            var match = arcs.Where(a => Math.Abs(a.Center.X - tip.X) < .06 &&
-                tip.Y >= a.Center.Y && tip.Y - a.Center.Y < label.Height + .06).ToArray();
-            Check(match.Length > 0, $"{id} leader at {tip} must point to the actual projected hole. Visible arcs: " +
-                string.Join(", ", arcs.Select(a => $"{a.Center} r={a.Radius:g3}")));
-        }
+        var localLabels=page.Marks.OfType<PreviewLabel>().Select(x=>x.Text).ToArray();
+        Check(localLabels.Any(x=>x.Contains("沉 20×20 深6 R3")) &&
+              localLabels.Any(x=>x=="Ø10") && localLabels.Any(x=>x=="Ø86"),
+              "preview must show actual hole and roller dimensions in place");
+        Check(!localLabels.Any(x=>System.Text.RegularExpressions.Regex.IsMatch(x,@"^[FTR]\d+$") ||
+              x.Contains("打孔（") || x.Contains("左距") || x.Contains("辊孔端距")),
+              "preview must not substitute ID leaders or coordinate tables for dimensions");
         var endPage = MachiningDxf.CreatePreview(pages[2], new() { IncludeFrame = false });
-        Check(endPage.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("辊孔端距  左 -10  右 0")) &&
-              endPage.Marks.OfType<PreviewLabel>().Any(x => x.Text.Contains("R1  左距 -10  Ø84  偏移 5")),
-              "negative end, centered right half-hole and offset must reach the CAD drawing");
+        var endLabels=endPage.Marks.OfType<PreviewLabel>().Select(x=>x.Text).ToArray();
+        Check(endLabels.Contains("Ø84") && endLabels.Contains("10") && endLabels.Contains("5"),
+              "negative end, centered right half-hole and offset must be dimensioned directly");
         var cleanPage=MachiningDxf.CreatePreview(pages[3], new() { IncludeFrame=false });
         var cleanLabels=cleanPage.Marks.OfType<PreviewLabel>().Select(l=>l.Text).ToArray();
         Check(new[]{"60","130","Ø90","120","260","35","Ø8","50","20"}.All(cleanLabels.Contains) &&
@@ -190,7 +180,7 @@ internal static class CustomMachiningChecks
         Check(Directory.GetFiles(output, "*.step").Length == 4 && Directory.GetFiles(output, "*.solidcraft").Length == 4,
             "both native and STEP exports");
         var exported = netDxf.DxfDocument.Load(Path.Combine(output, "machining.dxf"));
-        Check(exported != null && exported.Entities.Texts.Any(x => x.Value.Contains("四角 R3")), "DXF round-trip");
+        Check(exported != null && exported.Entities.Texts.Any(x => x.Value.Contains("沉 20×20 深6 R3")), "DXF round-trip");
         Check(exported!.Entities.Dimensions.OfType<netDxf.Entities.DiametricDimension>().Any(d=>Math.Abs(d.Measurement-90)<.01) &&
             exported.Entities.Dimensions.OfType<netDxf.Entities.DiametricDimension>().Any(d=>Math.Abs(d.Measurement-8)<.01),
             "native DXF dimensions must include actual roller and drilled diameters");

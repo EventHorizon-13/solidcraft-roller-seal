@@ -2,11 +2,18 @@
 
 面向标准辊密封零件的参数化建模与工程出图工具。通过参数表或 CSV 批量管理尺寸，自动调用随包提供的 SolidCraft CLI，生成三维模型和加工图文件。
 
-**版本：2.6.7**
+**版本：2.6.8**
 
 **支持平台：** Windows 10/11（x64、ARM64 桌面版）；Linux（amd64、ARM64 命令行版）。目前没有 macOS 桌面版。
 
 [下载最新正式版](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/latest) · [查看所有版本](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases) · [查看构建与 UI 测试](https://github.com/EventHorizon-13/solidcraft-roller-seal/actions)
+
+## 2.6.8 更新日志
+
+- 修复生成预览时深色主窗口参数表背景变白的问题，进度窗口阻止输入而不禁用整个 WPF 视觉树。
+- 孔组改为原位标注：通孔使用直径标注，沉孔在孔位附近标注长宽、深度、圆角，取消 F/T/R 编号及集中孔位说明；预览、DXF、PDF 共用布局。
+- 移除日志标题，日志不自动换行，横向及纵向滚动条按需显示。
+- 覆盖文件、合并 STEP 移至常规设置，保留原配置；标题栏/图纸设置与 STEP 批量出图等宽同行，移除省略号。
 
 ## 2.6.7 更新日志
 
@@ -196,7 +203,7 @@
 
 1. **准备参数。** 导入模板 CSV，或在主界面直接编辑参数表。
 2. **设置出图参数。** 打开“出图设置”，选择 DXF 图框、标注样式和字体目录；如需 PDF，必须指定固定 A4 图框。
-3. **选择输出选项。** 同一行按需启用覆盖文件和合并 STEP；参数出图自动保存 CSV。独立 DXF/PDF 完成后询问是否打开对应文件，完整项目完成后询问是否打开工作目录。
+3. **选择输出选项。** 在常规设置中按需启用覆盖文件和合并 STEP；参数出图自动保存 CSV。独立 DXF/PDF 完成后询问是否打开对应文件，完整项目完成后询问是否打开工作目录。
 4. **生成文件。** “生成并导出 STEP”生成模型和 STEP；“一键生成并导出 DXF”批量生成加工图。启用 PDF 时也会生成对应 DXF。
 
 ### 非标加工与预览
@@ -296,7 +303,7 @@
 本地构建桌面项目需要 .NET 10 SDK：
 
 ```powershell
-dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.6.7
+dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.6.8
 ```
 
 第三方组件及许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。项目主页：[GitHub](https://github.com/EventHorizon-13/solidcraft-roller-seal)。

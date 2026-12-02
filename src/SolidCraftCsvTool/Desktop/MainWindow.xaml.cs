@@ -20,6 +20,10 @@ public partial class MainWindow : Window
     string displayedStamp=OutputNames.Stamp;
     CancellationTokenSource? cancellation;
     OperationProgressWindow? operationProgress;
+    IntPtr progressOwnerHandle;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    static extern bool EnableWindow(IntPtr handle, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] bool enable);
     DrawingOptions drawingOptions;
     AppearanceMode appearance;
     const int ControlPort=7878;
@@ -40,7 +44,6 @@ public partial class MainWindow : Window
         output.Text=settings.output;
         outputBase.Text=OutputNames.SharedBase(settings.outputBase ?? settings.dxfBase ?? settings.stepBase);
         Topmost=settings.topmost;
-        combined.IsChecked=settings.combined;overwrite.IsChecked=settings.overwrite;
         foreach(string name in ModelRules.Columns)
         {
             bool flag=ModelRules.Flags.Contains(name);table.Columns.Add(name,flag?typeof(bool):typeof(string));
@@ -252,8 +255,7 @@ public partial class MainWindow : Window
     }
     internal void SaveSettings()
     {
-        settings.output=output.Text;settings.combined=combined.IsChecked==true;settings.taskCsv=true;
-        settings.overwrite=overwrite.IsChecked==true;
+        settings.output=output.Text;settings.taskCsv=true;
         settings.themeMode=appearance.ToString();settings.drawing=drawingOptions;
         string sharedName=OutputNames.SharedBase(outputBase.Text,displayedStamp);
         settings.outputBase=sharedName==OutputNames.DefaultCustomBase(displayedStamp)?null:sharedName;
@@ -445,8 +447,9 @@ public partial class MainWindow : Window
     void CheckRows(object sender,RoutedEventArgs e)=>Guard(()=>SetStatus($"{ModelRules.Validate(GetRows()).Count} 行参数检查通过"));
     void ConfigureDrawing(object sender,RoutedEventArgs e)=>Guard(()=>
     {
-        var dialog=new SettingsWindow(drawingOptions,appearance){Owner=this};
-        if(dialog.ShowDialog()==true){drawingOptions=dialog.Value;appearance=dialog.Appearance;SaveSettings();MarkInlinePreviewStale();Log("设置已保存。");}
+        var dialog=new SettingsWindow(drawingOptions,appearance,settings.overwrite,settings.combined){Owner=this};
+        if(ReferenceEquals(sender,titleSettings))dialog.Tabs.SelectedIndex=3;
+        if(dialog.ShowDialog()==true){drawingOptions=dialog.Value;appearance=dialog.Appearance;settings.overwrite=dialog.OverwriteFiles;settings.combined=dialog.CombineStep;SaveSettings();MarkInlinePreviewStale();Log("设置已保存。");}
     });
     void ShowAbout(object sender,RoutedEventArgs e)=>new AboutWindow{Owner=this}.ShowDialog();
     async void PreviewClick(object sender, RoutedEventArgs e) => await RunPreview();
@@ -502,7 +505,7 @@ public partial class MainWindow : Window
     void SetRunning(bool running)
     {
         if(!running)CloseOperationProgress();
-        Metadata.IsEnabled=!running;Tools.IsEnabled=!running;RowCommands.IsEnabled=!running;Info.IsEnabled=!running;Choices.IsEnabled=!running;grid.IsReadOnly=running;
+        Metadata.IsEnabled=!running;Tools.IsEnabled=!running;RowCommands.IsEnabled=!running;Info.IsEnabled=!running;grid.IsReadOnly=running;
         runPdf.IsEnabled=!running;runProject.IsEnabled=!running;runDxf.IsEnabled=!running;stepDrawing.IsEnabled=!running;preview.IsEnabled=!running;ScheduleFillHandleUpdate();
     }
     static string DescribeException(Exception ex)
@@ -536,9 +539,9 @@ public partial class MainWindow : Window
             if (outputFolder.Length == 0) throw new IOException("请选择输出文件夹。");
             bool project=mode==DesktopExportMode.Project;
             bool createDxf=mode!=DesktopExportMode.Pdf,createPdf=mode!=DesktopExportMode.Dxf;
-            var drawing = drawingOptions with{OutputFileName=dxfName,OverwriteOutput=(overwrite.IsChecked==true)};
+            var drawing = drawingOptions with{OutputFileName=dxfName,OverwriteOutput=(settings.overwrite)};
             var options = new ExportOptions(rows, Path.GetFullPath(templateFile), Path.GetFullPath(outputFolder),
-                ControlPort, CombinedGap, project&&combined.IsChecked==true, overwrite.IsChecked==true,
+                ControlPort, CombinedGap, project&&settings.combined, settings.overwrite,
                 stamp,stepName,true,csvRows,ExportStep:project,Drawing:drawing,ExportPdf:createPdf,
                 ExportDxf:createDxf,ExportNative:project,CsvFileName:CustomFileName(".csv",stamp),ReuseTaskCsv:true);
             StepDrawingExporter.ValidateOutputTargets(options.Output,drawing,createPdf,createDxf);
@@ -576,7 +579,7 @@ public partial class MainWindow : Window
             cancellation = new(); SetRunning(true);
             BeginOperationProgress("正在准备批量出图…",files.Length,pdfChoice==MessageBoxResult.Yes);
             Progress<ExportProgress> progress = new(ReportOperationProgress);
-            var drawing = drawingOptions with{OutputFileName=CustomFileName(".dxf",OutputNames.Stamp),OverwriteOutput=(overwrite.IsChecked==true)};
+            var drawing = drawingOptions with{OutputFileName=CustomFileName(".dxf",OutputNames.Stamp),OverwriteOutput=(settings.overwrite)};
             bool createPdf=pdfChoice==MessageBoxResult.Yes;
             if(createPdf)
             {
@@ -596,12 +599,16 @@ public partial class MainWindow : Window
         finally { cancellation?.Dispose(); cancellation = null; SetRunning(false); }
     }
 
-    void BeginOperationProgress(string message,int total,bool tracksPdf)
+    internal void BeginOperationProgress(string message,int total,bool tracksPdf)
     {
         CloseOperationProgress();
         operationProgress=new OperationProgressWindow(this,message,total,tracksPdf);
         operationProgress.Show();
-        IsEnabled=false;
+        // Native modality blocks input without propagating WPF IsEnabled=false
+        // into the DataGrid Fluent template (which otherwise paints white).
+        progressOwnerHandle=new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if(progressOwnerHandle!=IntPtr.Zero)EnableWindow(progressOwnerHandle,false);
+        operationProgress.Activate();
     }
 
     void ReportOperationProgress(ExportProgress progress)
@@ -617,13 +624,15 @@ public partial class MainWindow : Window
         CloseOperationProgress();
     }
 
-    void CloseOperationProgress()
+    internal void CloseOperationProgress()
     {
         if(operationProgress==null)return;
         var window=operationProgress;
         operationProgress=null;
-        IsEnabled=true;
+        if(progressOwnerHandle!=IntPtr.Zero)EnableWindow(progressOwnerHandle,true);
+        progressOwnerHandle=IntPtr.Zero;
         window.Dismiss();
+        Activate();
     }
 
     void PromptOpenOutput(string title,string message,string target,bool directory)

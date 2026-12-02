@@ -38,7 +38,6 @@ internal static partial class MachiningDxf
             frontArcs=DrawView(writer,front);
             DrawFrontAnnotations(writer,front,frontArcs,page.Plan?.UsesExplicitRollerMarks == true);
             DrawExplicitRollerDimensions(writer,front,page.Plan);
-            DrawDrillMarks(writer,front,page.Plan,MachiningFace.Front);
             DrawMachiningDimensions(writer,front,page.Plan,MachiningFace.Front);
         });
         var planScene=writer.Record(() =>
@@ -46,7 +45,6 @@ internal static partial class MachiningDxf
             DrawView(writer,top);
             DrawPlanAnnotations(writer,top,frontArcs.Where(a=>Math.Abs(a.Center.Y-front.Max.Y)<.08||Math.Abs(a.Center.Y-front.Min.Y)<.08).ToArray(),
                 CustomPlanBoreEdges(page.Plan, top));
-            DrawDrillMarks(writer,top,page.Plan,MachiningFace.Top);
             DrawMachiningDimensions(writer,top,page.Plan,MachiningFace.Top);
         });
         var endScene=writer.Record(()=> {DrawView(writer,end);DrawEndAnnotations(writer,end);DrawMachiningDimensions(writer,end,page.Plan,MachiningFace.Left);});
@@ -58,7 +56,7 @@ internal static partial class MachiningDxf
             double y = result.Bounds.MinY - writer.DimensionRow;
             var notes = writer.Record(() =>
             {
-                foreach (string note in machining.DrawingNotes().Concat(DrillNotes(page.Plan)))
+                foreach (string note in machining.DrawingNotes())
                 {
                     double textHeight = writer.DimensionTextHeight;
                     writer.Text(note, new(TextWidth(note, textHeight)/2, y), textHeight);
@@ -117,7 +115,6 @@ internal static partial class MachiningDxf
         var datum = Project(new(0,0));
         var marks = DrillMarks(plan, face).ToArray();
         var drills = marks.Select(m => m.Point.Center).ToArray();
-        bool complex = NeedsDrillNotes(plan, face);
         double drillRow = face==MachiningFace.Front && Math.Abs(view.Width-plan.Length)>.05 ? 3 : 2;
         // Chain dimensions along the two datum axes locate every drilled center.
         // Repeated coordinates share a dimension rather than duplicating labels.
@@ -136,14 +133,7 @@ internal static partial class MachiningDxf
             double x=drills.First(p=>p.Y==ys[i]).X+datum.X;
             Vertical(writer,x,view.Min.X-writer.DimensionRow*2,y1,y2,writer.FormatDimension(ys[i]-ys[i-1]));
         }
-        // Add true diameter dimensions to the actual drilled holes, not only their IDs.
-        foreach (var mark in complex ? Array.Empty<(string Id,HoleArray Hole,DrillPoint Point)>() : marks)
-        {
-            var center=Project(mark.Point.Center);
-            double radius=mark.Point.Diameter/2;
-            var label=new Point2(center.X+radius+writer.DimensionTextHeight*2,center.Y+writer.DimensionTextHeight*1.1);
-            writer.DiameterDimension(center,radius,label);
-        }
+        DrawLocalHoleDimensions(writer,view,marks.Select(m => (m.Hole,m.Point)).ToArray(),Project);
         // Exact profile parameters, after mirror/rotation, not inferred from tessellated edges.
         int lane=0;
         foreach (var (cut, _) in plan.Cuts.Where(c=>c.Cut.Face==face))
@@ -169,88 +159,84 @@ internal static partial class MachiningDxf
         }
     }
 
-    static bool NeedsRollerNotes(MachiningPlan plan) => plan.UsesExplicitRollerMarks &&
-        (plan.RollerOffsets.Any(v=>Math.Abs(v)>.001) || plan.Distances[0]<0 || plan.Distances[^1]<0);
-
-    static bool NeedsDrillNotes(MachiningPlan plan, MachiningFace face)
+    static IEnumerable<(HoleArray Hole, DrillPoint Point)> DrillMarks(MachiningPlan plan, MachiningFace face)
     {
-        var marks=DrillMarks(plan,face).ToArray();
-        return marks.Any(m=>m.Hole.Kind!=HoleKind.Through) ||
-            marks.Select(m=>m.Point.Center.Y).Distinct().Count()>1;
-    }
-
-    static void DrawDrillMarks(Writer writer, Map view, MachiningPlan? plan, MachiningFace face)
-    {
-        if (plan == null || view.Projection.ModelOrigin is not { } origin) return;
-        double bottom = face == MachiningFace.Front ? -plan.Height : -plan.Width / 2;
-        var lanes = new List<double>();
-        bool showDrillIds = NeedsDrillNotes(plan,face);
-        var locations = DrillMarks(plan, face).Where(_=>showDrillIds).Select(mark => (mark.Id, mark.Point.Center,
-            Radius: (mark.Hole.Kind == HoleKind.Through ? mark.Point.Diameter : Math.Min(mark.Hole.PocketWidth, mark.Hole.EffectivePocketHeight)) / 2));
-        if (face == MachiningFace.Front && NeedsRollerNotes(plan))
-            locations = locations.Concat(plan.RollerCenters.Select((x, i) =>
-                ($"R{i + 1}", new Point2(x, plan.Height + plan.RollerOffsets[i]), plan.RollerDiameters[i] / 2)));
-        foreach (var (id, point, radius) in locations.OrderBy(mark => mark.Center.X))
-        {
-            var center = view.At(origin.X + point.X, origin.Y + bottom + point.Y);
-            double textHeight = writer.DimensionTextHeight;
-            double labelWidth = TextWidth(id, textHeight);
-            int lane = lanes.FindIndex(end => center.X - labelWidth / 2 > end + textHeight * 0.5);
-            if (lane < 0) { lane = lanes.Count; lanes.Add(0); }
-            double y = view.Max.Y + writer.DimensionRow * (2.5 + lane);
-            // Center marks and leaders identify the exact holes in the coordinate table.
-            double cross = Math.Min(radius * .6, textHeight);
-            writer.Line(new(center.X - cross, center.Y), new(center.X + cross, center.Y));
-            writer.Line(new(center.X, center.Y - cross), new(center.X, center.Y + cross));
-            writer.Line(new(center.X, center.Y + cross), new(center.X + textHeight, y - textHeight * .7));
-            writer.Text(id, new(center.X + textHeight, y), textHeight);
-            lanes[lane] = center.X + textHeight + labelWidth / 2;
-        }
-    }
-
-    static IEnumerable<(string Id, HoleArray Hole, DrillPoint Point)> DrillMarks(MachiningPlan plan, MachiningFace face)
-    {
-        string prefix = face == MachiningFace.Front ? "F" : "T";
-        int number = 0;
         foreach (var hole in plan.Holes.Where(hole => hole.Face == face))
             foreach (var point in plan.DrillPoints(hole))
-                yield return ($"{prefix}{++number}", hole, point);
+                yield return (hole, point);
     }
 
-    static IEnumerable<string> DrillNotes(MachiningPlan? plan)
+    // Local callouts point to the actual machined feature. Never replace hole
+    // dimensions with an ID or a detached coordinate table.
+    static void DrawLocalHoleDimensions(Writer w,Map view,
+        IReadOnlyList<(HoleArray Hole,DrillPoint Point)> marks,Func<Point2,Point2> project)
     {
-        if (plan == null) yield break;
-        static string N(double value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-        if (NeedsRollerNotes(plan))
+        double h=w.DimensionTextHeight;
+        var occupied=new List<Box2>();
+        var features=marks.Select(m =>
         {
-            yield return "辊孔（mm，左距以基体左端为零，圆心偏移以上表面为零，向上为正）";
-            yield return $"辊孔端距  左 {N(plan.Distances[0])}  右 {N(plan.Distances[^1])}";
-        }
-        if (NeedsRollerNotes(plan))
-            foreach (var line in plan.RollerCenters.Select((x, i) => plan.UsesExplicitRollerMarks
-                ? $"R{i + 1}  左距 {N(x)}  Ø{N(plan.RollerDiameters[i])}  偏移 {N(plan.RollerOffsets[i])}"
-                : $"孔{i + 1}  左距 {N(x)}  Ø{N(plan.RollerDiameters[i])}").Chunk(plan.UsesExplicitRollerMarks ? 2 : 3))
-                yield return "辊孔  " + string.Join("    /    ", line);
-
-        foreach (var face in new[] { MachiningFace.Front, MachiningFace.Top })
+            var c=project(m.Point.Center);
+            double rx=(m.Hole.Kind==HoleKind.Through?m.Point.Diameter:m.Hole.PocketWidth)/2;
+            double ry=(m.Hole.Kind==HoleKind.Through?m.Point.Diameter:m.Hole.EffectivePocketHeight)/2;
+            return new Box2(c.X-rx,c.Y-ry,c.X+rx,c.Y+ry);
+        }).ToArray();
+        bool Overlaps(Box2 a,Box2 b)=>a.MinX<b.MaxX+h*.3&&a.MaxX>b.MinX-h*.3&&a.MinY<b.MaxY+h*.3&&a.MaxY>b.MinY-h*.3;
+        foreach(var mark in marks.Select((m,i)=>(m.Hole,m.Point,Index:i)).OrderBy(m=>m.Point.Center.Y).ThenBy(m=>m.Point.Center.X))
         {
-            var marks = DrillMarks(plan, face).ToArray();
-            if (marks.Length == 0 || !NeedsDrillNotes(plan,face)) continue;
-            yield return $"{CustomMachining.FaceName(face)}打孔（左距、下距从基体左下角起算，mm）";
-            foreach (var line in marks.Select(mark =>
+            var c=project(mark.Point.Center); var hole=mark.Hole;
+            string diameter="Ø"+w.FormatDimension(mark.Point.Diameter);
+            bool pocket=hole.Kind!=HoleKind.Through;
+            double rx=(pocket?hole.PocketWidth:mark.Point.Diameter)/2;
+            double ry=(pocket?hole.EffectivePocketHeight:mark.Point.Diameter)/2;
+            string[] lines=pocket
+                ? [diameter+" 通",hole.Kind==HoleKind.RoundCounterbore
+                    ? "沉 Ø"+w.FormatDimension(hole.PocketWidth)+" 深"+w.FormatDimension(hole.Depth)
+                    : "沉 "+w.FormatDimension(hole.PocketWidth)+"×"+w.FormatDimension(hole.EffectivePocketHeight)+" 深"+w.FormatDimension(hole.Depth)+(hole.Radius>0?" R"+w.FormatDimension(hole.Radius):"")]
+                : [diameter];
+            double width=lines.Max(line=>TextWidth(line,h));
+            double blockHeight=pocket?h*2.9:h*1.2;
+            var candidates=new List<(Point2 Tip,Point2 Elbow,Point2 Text,Box2 Box,double Score)>();
+            // Prefer compact placement beside the feature, not above the entire view.
+            foreach(int side in new[]{1,-1})
+                for(int lane=0;lane<16;lane++)
+                    foreach(int vertical in new[]{1,-1})
+                    {
+                        double dx=rx+h*2+lane*h*.65;
+                        double dy=vertical*(ry+h*(.9+lane*1.4));
+                        // The leader starts on the actual left/right boundary,
+                        // including rectangular pockets with unequal sides.
+                        var tip=new Point2(c.X+side*rx,c.Y);
+                        var elbow=new Point2(c.X+side*dx,c.Y+dy);
+                        var center=new Point2(elbow.X+side*(width/2+h*.5),elbow.Y);
+                        var box=new Box2(center.X-width/2,center.Y-blockHeight/2,center.X+width/2,center.Y+blockHeight/2);
+                        if(features.Any(f=>Overlaps(box,f))||occupied.Any(f=>Overlaps(box,f)))continue;
+                        double outside=Math.Max(0,view.Min.X-box.MinX)+Math.Max(0,box.MaxX-view.Max.X)+
+                            Math.Max(0,view.Min.Y-box.MinY)+Math.Max(0,box.MaxY-view.Max.Y);
+                        candidates.Add((tip,elbow,center,box,dx+Math.Abs(dy)+outside*2));
+                    }
+            // Dense arrays may require more space; extend beside the view, not into a table.
+            if(candidates.Count==0)
             {
-                var (id, hole, point) = mark;
-                var p = point.Center;
-                string pocket = hole.Kind switch
-                {
-                    HoleKind.RoundCounterbore => $"  沉 Ø{N(hole.PocketSize)} 深 {N(hole.Depth)}",
-                    HoleKind.SquareCounterbore => $"  沉 {N(hole.PocketWidth)}×{N(hole.EffectivePocketHeight)} 深 {N(hole.Depth)}" +
-                        (hole.Radius > 0 ? $"  四角 R{N(hole.Radius)}" : ""),
-                    _ => ""
-                };
-                return $"{id}  左距 {N(p.X)}  下距 {N(p.Y)}  Ø{N(point.Diameter)} 通{pocket}";
-            }).Chunk(2))
-                yield return string.Join("    /    ", line);
+                double right=Math.Max(view.Max.X,occupied.Select(f=>f.MaxX).DefaultIfEmpty(view.Max.X).Max())+h*2;
+                var center=new Point2(right+width/2,c.Y);
+                var box=new Box2(right,c.Y-blockHeight/2,right+width,c.Y+blockHeight/2);
+                candidates.Add((new(c.X+rx,c.Y),new(right-h*.5,c.Y),center,box,double.MaxValue));
+            }
+            var best=candidates.OrderBy(v=>v.Score).First();
+            occupied.Add(best.Box);
+            if(!pocket)
+            {
+                w.DiameterDimension(c,mark.Point.Diameter/2,best.Text);
+                continue;
+            }
+            double sideSign=Math.Sign(best.Elbow.X-c.X);
+            var shelfEnd=new Point2(best.Text.X+sideSign*(width/2+h*.25),best.Elbow.Y);
+            w.Line(best.Tip,best.Elbow);
+            w.Line(best.Elbow,shelfEnd);
+            Arrow(w,best.Tip,best.Elbow,Math.Min(w.ArrowSize,Math.Min(rx,ry)*.7));
+            // Two compact rows above/below the shelf, immediately at the hole.
+            w.Text(lines[0],new(best.Text.X,best.Elbow.Y+h*.85),h);
+            w.Text(lines[1],new(best.Text.X,best.Elbow.Y-h*.85),h);
         }
     }
 

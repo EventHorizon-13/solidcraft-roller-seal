@@ -15,13 +15,17 @@ internal sealed class SettingsWindow : Window
     readonly ComboBox styles=new(){MinHeight=28,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(0,3,0,3)};
     readonly ComboBox appearance=new(){MinWidth=190,MinHeight=28,VerticalContentAlignment=VerticalAlignment.Center};
     readonly CheckBox frame=new(){Content="添加图框与标题栏",Margin=new Thickness(0,8,0,8)};
+    readonly CheckBox overwriteFiles=new(){Content="覆盖文件",Margin=new Thickness(0,4,0,4)};
+    readonly CheckBox combineStep=new(){Content="合并 STEP",Margin=new Thickness(0,4,0,4),ToolTip="仅导出完整项目时生效"};
     readonly Grid titles=new();
     readonly Dictionary<string,TextBox> titleEditors=new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string,string> titleValues;
     internal readonly TabControl Tabs=new();
     public DrawingOptions Value {get;private set;}
     public AppearanceMode Appearance=>(AppearanceMode)appearance.SelectedIndex;
-    internal SettingsWindow(DrawingOptions initial,AppearanceMode mode)
+    public bool OverwriteFiles=>overwriteFiles.IsChecked==true;
+    public bool CombineStep=>combineStep.IsChecked==true;
+    internal SettingsWindow(DrawingOptions initial,AppearanceMode mode,bool overwrite=false,bool combined=true)
     {
         this.initial=initial;Value=initial;initialAppearance=mode;titleValues=new(initial.TitleBlockAttributes??[],StringComparer.OrdinalIgnoreCase);
         DesktopChrome.Apply(this);
@@ -37,7 +41,10 @@ internal sealed class SettingsWindow : Window
         Tabs.Margin = new(14, 0, 14, 8);
         appearance.ItemsSource=new[]{"自动（跟随系统）","深色","浅色"};appearance.SelectedIndex=(int)mode;
         var general=Rows();Add(general,"外观主题",appearance);
-        Page("常规", "外观", "自动模式会跟随 Windows 的深浅色设置。", general);
+        overwriteFiles.IsChecked=overwrite;combineStep.IsChecked=combined;
+        var exports=new StackPanel{Orientation=Orientation.Vertical};exports.Children.Add(overwriteFiles);exports.Children.Add(combineStep);
+        Add(general,"导出选项",exports);
+        Page("常规", "常规设置", "自动模式会跟随 Windows 的深浅色设置。", general);
         template.IsReadOnly=true;fonts.IsReadOnly=true;
         System.Windows.Automation.AutomationProperties.SetName(template, "DXF 图框模板");
         System.Windows.Automation.AutomationProperties.SetName(fonts, "SHX 字体目录");template.Text=initial.TemplatePath;fonts.Text=initial.FontDirectory;

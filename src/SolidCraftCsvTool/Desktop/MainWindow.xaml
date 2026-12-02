@@ -184,21 +184,18 @@
         </DockPanel>
         <Label Content="文件名" Padding="0,5,0,2" Target="{Binding ElementName=outputBase}"/>
         <TextBox x:Name="outputBase" MinHeight="26" Padding="5,2" VerticalContentAlignment="Center" ToolTip="CSV、组合 STEP、DXF 和 PDF 共用此文件名。"/>
-        <Button x:Name="titleSettings" Content="标题栏 / 图纸设置…" Click="ConfigureDrawing" Margin="0,6,0,2" HorizontalAlignment="Stretch"/>
+        <Grid x:Name="DrawingCommands" Margin="0,6,0,0">
+         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+         <Button x:Name="titleSettings" Content="标题栏/图纸设置" Click="ConfigureDrawing" Padding="3,3" Margin="0,0,3,0" ToolTip="标题栏/图纸设置"/>
+         <Button x:Name="stepDrawing" Grid.Column="1" Content="STEP 批量出图" Click="StepDrawingClick" Padding="3,3" Margin="3,0,0,0" ToolTip="STEP 批量出图"/>
+        </Grid>
        </StackPanel>
-       <StackPanel x:Name="Choices" Orientation="Horizontal" Margin="0,4,0,0" AutomationProperties.Name="导出选项">
-        <CheckBox x:Name="overwrite" Content="覆盖文件" MinHeight="22" Padding="3,0,0,0" Margin="0,0,8,2"/>
-        <CheckBox x:Name="combined" Content="合并 STEP" ToolTip="仅导出完整项目时生效" IsChecked="True" MinHeight="22" Padding="3,0,0,0" Margin="0,0,0,2"/>
-       </StackPanel>
-       <Button x:Name="stepDrawing" Content="STEP 批量出图…" Padding="8,3" Margin="0,4,0,0" Click="StepDrawingClick"/>
       </StackPanel>
      </ScrollViewer>
      <Grid x:Name="LogPanel" Grid.Row="1" Margin="0,8,0,4" ClipToBounds="True">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <TextBlock Text="任务日志" Style="{StaticResource WorkspaceHint}" Margin="0,0,0,4"/>
-      <TextBox x:Name="log" Grid.Row="1" IsReadOnly="True" MinHeight="0"
+      <TextBox x:Name="log" IsReadOnly="True" MinHeight="0"
        FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="11" Padding="5"
-       TextWrapping="Wrap" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+       TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
        Background="{DynamicResource DesktopBackgroundBrush}" Foreground="{DynamicResource DesktopSecondaryBrush}"
        BorderBrush="{DynamicResource DesktopBorderBrush}" AutomationProperties.Name="任务日志"/>
      </Grid>
