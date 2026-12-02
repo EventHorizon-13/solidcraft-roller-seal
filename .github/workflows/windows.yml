@@ -1,4 +1,4 @@
-name: Build and release 2.6.7
+name: Build and release 2.6.8
 on:
   workflow_dispatch:
   push:
@@ -35,7 +35,7 @@ jobs:
       - name: Set release identity
         shell: pwsh
         run: |
-          "BUILD_VERSION=2.6.7" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "BUILD_VERSION=2.6.8" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'China Standard Time').ToString('yyyy-MM-dd HH:mm:ss')
           "BUILD_DATE=$date" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Verify semicircle and core regression checks
@@ -137,7 +137,7 @@ jobs:
       - name: Set release identity
         shell: bash
         run: |
-          echo "BUILD_VERSION=2.6.7" >> "$GITHUB_ENV"
+          echo "BUILD_VERSION=2.6.8" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
       - name: Install open-source PDF renderer
         run: npm install --prefix tools/pdf-export --ignore-scripts --no-audit --no-fund
@@ -216,18 +216,19 @@ jobs:
             printf 'Expected four architecture packages, found %s\n' "${#files[@]}"
             exit 1
           fi
-          tag="v2.6.7"
-          title="v2.6.7"
+          tag="v2.6.8"
+          title="v2.6.8"
           cat > dist/release-notes.md <<'EOF'
-          ## v2.6.7
+          ## v2.6.8
 
           ### 变更
 
-          - 方形沉孔支持矩形尺寸，例如 30*20（横向×竖向）；同步更新三维切削、预览、图纸孔位表、圆角及孔距校验，兼容旧 CSV。
-          - 预览和导出使用参照 RefracDraft 0.5.2 的居中进度窗口，显示处理阶段、百分比及 PDF 实际渲染页数。
-          - 覆盖文件、合并 STEP 同行排列，移除完成后打开复选框；DXF/PDF 导出后询问是否打开文件，完整项目导出后询问是否打开工作目录。
+          - 修复生成预览时深色主窗口参数表背景变白的问题，进度窗口阻止输入而不禁用整个 WPF 视觉树。
+          - 孔组改为原位标注：通孔使用直径标注，沉孔在孔位附近标注长宽、深度、圆角，取消 F/T/R 编号及集中孔位说明；预览、DXF、PDF 共用布局。
+          - 移除日志标题，日志不自动换行，横向及纵向滚动条按需显示。
+          - 覆盖文件、合并 STEP 移至常规设置，保留原配置；标题栏/图纸设置与 STEP 批量出图等宽同行，移除省略号。
 
-          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.6.6...v2.6.7
+          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.6.7...v2.6.8
           EOF
           printf '\n源码提交：%s\n' "$GITHUB_SHA" >> dist/release-notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
