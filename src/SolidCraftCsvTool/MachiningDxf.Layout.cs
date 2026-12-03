@@ -181,7 +181,14 @@ internal static partial class MachiningDxf
             return new Box2(c.X-rx,c.Y-ry,c.X+rx,c.Y+ry);
         }).ToArray();
         bool Overlaps(Box2 a,Box2 b)=>a.MinX<b.MaxX+h*.3&&a.MaxX>b.MinX-h*.3&&a.MinY<b.MaxY+h*.3&&a.MaxY>b.MinY-h*.3;
-        foreach(var mark in marks.Select((m,i)=>(m.Hole,m.Point,Index:i)).OrderBy(m=>m.Point.Center.Y).ThenBy(m=>m.Point.Center.X))
+        // Location chains already locate every center. Repeated holes with the
+        // same size and pocket dimensions share one local callout, otherwise a
+        // second identical hole or group adds a redundant leader line.
+        var representatives = marks
+            .GroupBy(m => (m.Hole.Kind, m.Point.Diameter, m.Hole.PocketWidth,
+                m.Hole.EffectivePocketHeight, m.Hole.Depth, m.Hole.Radius))
+            .Select(group => group.OrderBy(m => m.Point.Center.Y).ThenBy(m => m.Point.Center.X).First());
+        foreach(var mark in representatives.Select((m,i)=>(m.Hole,m.Point,Index:i)))
         {
             var c=project(mark.Point.Center); var hole=mark.Hole;
             string diameter="Ø"+w.FormatDimension(mark.Point.Diameter);

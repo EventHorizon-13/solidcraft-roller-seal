@@ -160,6 +160,11 @@ internal static class CustomMachiningChecks
         Check(localLabels.Any(x=>x.Contains("沉 20×20 深6 R3")) &&
               localLabels.Any(x=>x=="Ø10") && localLabels.Any(x=>x=="Ø86"),
               "preview must show actual hole and roller dimensions in place");
+        Check(localLabels.Count(x=>x=="Ø8")==1 && localLabels.Count(x=>x=="Ø10")==1 &&
+              localLabels.Count(x=>x=="Ø8 通")==2 &&
+              localLabels.Count(x=>x.Contains("沉 Ø16 深7"))==1 &&
+              localLabels.Count(x=>x.Contains("沉 20×20 深6 R3"))==1,
+              "each identical hole size must share one local callout instead of repeating leaders");
         Check(!localLabels.Any(x=>System.Text.RegularExpressions.Regex.IsMatch(x,@"^[FTR]\d+$") ||
               x.Contains("打孔（") || x.Contains("左距") || x.Contains("辊孔端距")),
               "preview must not substitute ID leaders or coordinate tables for dimensions");
