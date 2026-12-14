@@ -223,13 +223,24 @@ internal static class DesktopSmoke
                 var dialog = window.OwnedWindows.OfType<SettingsWindow>().Single();
                 try
                 {
-                    ComboBox Field(string name) => All(dialog).OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == name);
-                    if (dialog.Appearance != previous.Appearance || dialog.Theme != previous.theme || Field("界面主题").Items.Count != 10)
+                    dialog.UpdateLayout();
+                    ComboBox Field(string name) => All(dialog).OfType<ComboBox>()
+                        .SingleOrDefault(c => c.IsVisible && AutomationProperties.GetName(c) == name)
+                        ?? throw new InvalidOperationException($"常规设置未显示“{name}”。");
+                    // Native Fluent replaces the tab's presenter when its light/dark dictionary changes.
+                    // Hold the real ComboBox instances across that layout update rather than querying a detached visual tree.
+                    var modeField = Field("深浅模式");
+                    var themeField = Field("界面主题");
+                    if (dialog.Appearance != previous.Appearance || dialog.Theme != previous.theme || themeField.Items.Count != 10)
                         throw new InvalidOperationException("重新打开设置时主题选项不正确。");
-                    Field("深浅模式").SelectedValue = mode;
-                    Field("界面主题").SelectedValue = theme;
+                    modeField.SelectedValue = mode;
+                    dialog.UpdateLayout();
+                    themeField.SelectedValue = theme;
                     window.UpdateLayout();
                     dialog.UpdateLayout();
+                    if (!ReferenceEquals(Field("深浅模式"), modeField) || !ReferenceEquals(Field("界面主题"), themeField) ||
+                        dialog.Appearance != mode || dialog.Theme != theme)
+                        throw new InvalidOperationException("切换外观后，常规设置未正确保留深浅和主题选项。");
                     var commit = All(dialog).OfType<Button>().Single(b => Equals(b.Content, "保存"));
                     if (mode != AppearanceMode.Automatic)
                     {
