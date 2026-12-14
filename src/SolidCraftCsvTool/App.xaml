@@ -5,26 +5,7 @@
  <Application.Resources>
   <FontFamily x:Key="DesktopFont">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
   <FontFamily x:Key="DesktopIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
-  <SolidColorBrush x:Key="DesktopBackgroundBrush" Color="#F3F3F3"/>
-  <SolidColorBrush x:Key="DesktopSurfaceBrush" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="DesktopRowAlternateBrush" Color="#FAFAFA"/>
-  <SolidColorBrush x:Key="DesktopGridCheckMarkBrush" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="DesktopHeaderBrush" Color="#F8F8F8"/>
-  <SolidColorBrush x:Key="DesktopTextBrush" Color="#1B1B1B"/>
-  <SolidColorBrush x:Key="DesktopSecondaryBrush" Color="#505050"/>
-  <SolidColorBrush x:Key="DesktopBorderBrush" Color="#DEDEDE"/>
-  <SolidColorBrush x:Key="DesktopDrawingBackground" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="DesktopDrawingInk" Color="#212733"/>
-  <SolidColorBrush x:Key="DesktopDrawingDimensions" Color="#355579"/>
-  <SolidColorBrush x:Key="WorkspaceCanvasBrush" Color="#E9EDF1"/>
-  <SolidColorBrush x:Key="WorkspaceControlBrush" Color="#FEFEFE"/>
-  <SolidColorBrush x:Key="WorkspaceControlHoverBrush" Color="#EAEAEA"/>
-  <SolidColorBrush x:Key="WorkspaceControlPressedBrush" Color="#E0E0E0"/>
-  <SolidColorBrush x:Key="WorkspacePrimaryBrush" Color="#005FB8"/>
-  <SolidColorBrush x:Key="WorkspacePrimaryTextBrush" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="WorkspacePrimaryHoverBrush" Color="#0054A5"/>
-  <SolidColorBrush x:Key="WorkspacePrimaryPressedBrush" Color="#00478A"/>
-  <SolidColorBrush x:Key="WorkspaceMutedBrush" Color="#666666"/>
+  <!-- DesktopApp installs the complete light, dark or system-contrast palette before creating windows. -->
   <Style x:Key="WorkspaceHeading" TargetType="TextBlock">
    <Setter Property="FontSize" Value="20"/>
    <Setter Property="FontWeight" Value="SemiBold"/>
@@ -59,8 +40,8 @@
         <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource GridCurrentCellBorderBrush}"/>
        </Trigger>
        <Trigger Property="IsChecked" Value="True">
-        <Setter TargetName="Frame" Property="Background" Value="{DynamicResource GridCurrentCellBorderBrush}"/>
-        <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource GridCurrentCellBorderBrush}"/>
+        <Setter TargetName="Frame" Property="Background" Value="{DynamicResource DesktopGridCheckFillBrush}"/>
+        <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource DesktopGridCheckFillBrush}"/>
         <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
        </Trigger>
        <Trigger Property="IsEnabled" Value="False">
@@ -71,18 +52,5 @@
     </Setter.Value>
    </Setter>
   </Style>
-  <!-- Updated by DesktopApp.SetAppearance; DynamicResource keeps selection colors in sync. -->
-  <SolidColorBrush x:Key="GridSelectionBackgroundBrush" Color="#DCECFF"/>
-  <SolidColorBrush x:Key="GridSelectionForegroundBrush" Color="#1B1B1B"/>
-  <SolidColorBrush x:Key="GridSelectionBorderBrush" Color="#005FB8"/>
-  <SolidColorBrush x:Key="GridCurrentCellBorderBrush" Color="#005FB8"/>
-  <SolidColorBrush x:Key="GridCellBorderBrush" Color="#E9E9E9"/>
-  <SolidColorBrush x:Key="GridActionBackgroundBrush" Color="#FEFEFE"/>
-  <SolidColorBrush x:Key="GridActionForegroundBrush" Color="#1B1B1B"/>
-  <SolidColorBrush x:Key="TabSelectedBackgroundBrush" Color="#DCECFF"/>
-  <SolidColorBrush x:Key="TabUnselectedForegroundBrush" Color="#505050"/>
-  <SolidColorBrush x:Key="TabSelectedBorderBrush" Color="#005FB8"/>
-  <SolidColorBrush x:Key="TabIndicatorBrush" Color="#005FB8"/>
-  <SolidColorBrush x:Key="TabHoverBackgroundBrush" Color="#EAEAEA"/>
  </Application.Resources>
 </Application>

@@ -5,6 +5,7 @@ using System.Text.Json;
 using SolidCraftCsvTool;
 
 CustomMachiningChecks.CheckRollerChains();
+ThemeChecks.Run();
 
 if (args.Length == 4 && args[0] == "--custom-machining")
 {

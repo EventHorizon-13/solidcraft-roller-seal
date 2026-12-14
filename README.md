@@ -2,11 +2,16 @@
 
 面向标准辊密封零件的参数化建模与工程出图工具。通过参数表或 CSV 批量管理尺寸，自动调用随包提供的 SolidCraft CLI，生成三维模型和加工图文件。
 
-**版本：2.6.12**
+**版本：2.6.13**
 
 **支持平台：** Windows 10/11（x64、ARM64 桌面版）；Linux（amd64、ARM64 命令行版）。目前没有 macOS 桌面版。
 
 [下载最新正式版](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/latest) · [查看所有版本](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases) · [查看构建与 UI 测试](https://github.com/EventHorizon-13/solidcraft-roller-seal/actions)
+
+## 2.6.13 更新日志
+
+- Windows 版新增常规设置主题系统：10 套主题，独立选择跟随系统、浅色或深色，支持即时预览、取消还原和保存。
+- 更新程序图标：浅蓝折页底、白色哑光直角块体和三道半圆辊孔。
 
 ## 2.6.12 更新日志
 
@@ -170,7 +175,7 @@
 - **序列与复制切换：** 按住 Ctrl 在序列填充和循环复制之间切换；支持数字、日期和带数字后缀的编号。
 - **撤销与重做：** 支持 Ctrl+Z、Ctrl+Y 和 Ctrl+Shift+Z，填充、单元格编辑、整列修改、勾选切换及行操作均纳入历史记录。
 - **高效表格操作：** 单击即可切换勾选框；双击勾选列列头可全选/取消全选，双击其他列头可批量修改整列。
-- **深浅色主题：** 支持自动跟随系统、深色和浅色模式；当前单元格有明确外框，选中状态和设置选项卡均有高亮提示。
+- **界面主题：** Windows 桌面版在“设置 → 常规”中可选择 Fluent、Paper 或 8 种彩色主题，独立设置跟随系统、浅色或深色。切换时即时预览，保存后记住，取消或关闭窗口可还原。旧版用户保留原有 Fluent 外观和深浅设置。
 - **独立运行环境：** Windows 桌面版自包含 .NET；安装包附带对应架构的官方 SolidCraft 0.28.0 CLI。PDF 导出所需 Node.js 运行时和渲染器也随包提供。
 - **窗口尺寸记忆：** 自动保存主窗口上次正常状态下的宽高；最大化关闭时保留最大化前尺寸。
 
@@ -321,7 +326,7 @@
 本地构建桌面项目需要 .NET 10 SDK：
 
 ```powershell
-dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.6.12
+dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.6.13
 ```
 
 第三方组件及许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。项目主页：[GitHub](https://github.com/EventHorizon-13/solidcraft-roller-seal)。

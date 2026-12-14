@@ -76,8 +76,29 @@
      </StackPanel>
     </WrapPanel>
     <StackPanel x:Name="Info" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-     <CheckBox Content="置顶" VerticalAlignment="Center" Margin="0,0,8,0"
-      IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
+     <CheckBox Content="置顶" VerticalAlignment="Center" Margin="0,0,4,0" MinWidth="0" MinHeight="25"
+      IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}">
+      <CheckBox.Template>
+       <ControlTemplate TargetType="CheckBox">
+        <Border x:Name="tile" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="8,3">
+         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Path x:Name="pin" Stroke="{DynamicResource DesktopSecondaryBrush}" StrokeThickness="1.2" StrokeLineJoin="Round"
+           Width="11" Height="14" VerticalAlignment="Center" Margin="0,0,4,0" Data="M 2,1 H 9 M 3,1 L 3.5,4 1,8 H 10 L 7.5,4 8,1 M 5.5,8 V 13"/>
+          <ContentPresenter x:Name="caption" TextElement.Foreground="{DynamicResource DesktopTextBrush}" VerticalAlignment="Center"/>
+         </StackPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tile" Property="Background" Value="{DynamicResource WorkspaceControlHoverBrush}"/></Trigger>
+         <Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="tile" Property="Background" Value="{DynamicResource DesktopPinTileBrush}"/>
+          <Setter TargetName="pin" Property="Stroke" Value="{DynamicResource DesktopPinInkBrush}"/>
+          <Setter TargetName="caption" Property="TextElement.Foreground" Value="{DynamicResource DesktopPinInkBrush}"/>
+         </Trigger>
+         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="tile" Property="BorderBrush" Value="{DynamicResource GridCurrentCellBorderBrush}"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </CheckBox.Template>
+     </CheckBox>
      <Button Style="{StaticResource ToolbarCommand}" Content="设置" AutomationProperties.Name="应用与图纸设置" MinWidth="46" Padding="8,3" Margin="0,0,4,0" Click="ConfigureDrawing"/>
      <Button Style="{StaticResource ToolbarCommand}" Content="关于" MinWidth="46" Padding="8,3" Click="ShowAbout"/>
     </StackPanel>
