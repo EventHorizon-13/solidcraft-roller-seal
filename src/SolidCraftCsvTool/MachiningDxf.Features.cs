@@ -69,7 +69,7 @@ internal static partial class MachiningDxf
         Horizontal(w,map.Dx+groove.OuterX,map.Dx+groove.InnerX,shoulder,shoulder-inset,w.FormatDimension(Math.Abs(groove.InnerX-groove.OuterX)));
     }
 
-    static void DrawPlanGrooves(Writer w,Map map,IReadOnlyList<ArcPath> frontArcs,double[]? explicitBoreEdges=null)
+    static void DrawPlanGrooves(Writer w,Map map,IReadOnlyList<ArcPath> frontArcs,double[]? explicitBoreEdges=null,double[]? lowerEdges=null)
     {
         EndGroove? left=FindGroove(map,true),right=FindGroove(map,false);
         var b=map.Projection.Bounds;
@@ -117,7 +117,17 @@ internal static partial class MachiningDxf
                 (right==null||Math.Abs(x-right.InnerX)>.05||Math.Abs(x-bodyMin)<.05||Math.Abs(x-bodyMax)<.05)).ToArray();
         marks=IncludeEnds(marks,bodyMin,bodyMax);
         if(marks.Length>2)DrawHorizontalChain(w,map,marks,map.Max.Y+w.DimensionRow);
-        DrawLowerDimensions(w,map);
+        int reservedRows = 0;
+        if (lowerEdges != null)
+        {
+            var lower = IncludeEnds(lowerEdges.Where(x => x >= bodyMin - .05 && x <= bodyMax + .05).ToArray(), bodyMin, bodyMax);
+            if (lower.Length > 2)
+            {
+                DrawHorizontalChainBelow(w, map, lower, map.Min.Y - w.DimensionRow);
+                reservedRows = 1 + ChainLanes(w, lower).DefaultIfEmpty(0).Max();
+            }
+        }
+        DrawLowerDimensions(w,map,reservedRows);
         double heightColumn=left==null?1:2+ChainLanes(w,left.Heights).DefaultIfEmpty(0).Max();
         Vertical(w,map.Min.X,map.Min.X-w.DimensionRow*heightColumn,map.Min.Y,map.Max.Y,w.FormatDimension(map.Height));
         if(left!=null)DrawGroove(w,map,left);

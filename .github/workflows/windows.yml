@@ -1,4 +1,4 @@
-name: Build and release 2.6.10
+name: Build and release 2.6.11
 on:
   workflow_dispatch:
   push:
@@ -35,7 +35,7 @@ jobs:
       - name: Set release identity
         shell: pwsh
         run: |
-          "BUILD_VERSION=2.6.10" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "BUILD_VERSION=2.6.11" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'China Standard Time').ToString('yyyy-MM-dd HH:mm:ss')
           "BUILD_DATE=$date" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Verify semicircle and core regression checks
@@ -137,7 +137,7 @@ jobs:
       - name: Set release identity
         shell: bash
         run: |
-          echo "BUILD_VERSION=2.6.10" >> "$GITHUB_ENV"
+          echo "BUILD_VERSION=2.6.11" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
       - name: Install open-source PDF renderer
         run: npm install --prefix tools/pdf-export --ignore-scripts --no-audit --no-fund
@@ -216,17 +216,16 @@ jobs:
             printf 'Expected four architecture packages, found %s\n' "${#files[@]}"
             exit 1
           fi
-          tag="v2.6.10"
-          title="v2.6.10"
+          tag="v2.6.11"
+          title="v2.6.11"
           cat > dist/release-notes.md <<'EOF'
-          ## v2.6.10
+          ## v2.6.11
 
           ### 变更
 
-          - 非标辊孔新增同心变径，支持从正面或背面加工，端部半孔同步变径。主表孔径为小径，大径和深度留空时沿用等径孔。
-          - 预览显示台阶和剩余长度，DXF 与 PDF 标注分段深度和加工方向。新增孔距、端距、底厚及深度校验。
+          - 修复同心变径辊孔主视图漏标大径的问题。俯视图两侧分别标注实际开口与间隔尺寸，随开孔方向切换，基体长及总长向外错开。
 
-          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.6.9...v2.6.10
+          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.6.10...v2.6.11
           EOF
           printf '\n源码提交：%s\n' "$GITHUB_SHA" >> dist/release-notes.md
           if gh release view "$tag" >/dev/null 2>&1; then

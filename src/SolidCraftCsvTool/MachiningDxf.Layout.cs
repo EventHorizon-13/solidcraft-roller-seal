@@ -44,7 +44,8 @@ internal static partial class MachiningDxf
         {
             DrawView(writer,top);
             DrawPlanAnnotations(writer,top,frontArcs.Where(a=>Math.Abs(a.Center.Y-front.Max.Y)<.08||Math.Abs(a.Center.Y-front.Min.Y)<.08).ToArray(),
-                CustomPlanBoreEdges(page.Plan, top));
+                CustomPlanBoreEdges(page.Plan, top, page.Plan?.Step?.FromBack == true),
+                page.Plan?.Step is { } bore ? CustomPlanBoreEdges(page.Plan, top, !bore.FromBack) : null);
             if (page.Plan is { Step: { } step } plan)
             {
                 double split = step.FromBack ? top.Max.Y - step.Depth : top.Min.Y + step.Depth;
@@ -107,6 +108,15 @@ internal static partial class MachiningDxf
         var indices=Enumerable.Range(0,centers.Length);
         if(uniform) indices=indices.OrderByDescending(i=>centers[i].X-plan.RollerDiameters[i]/2>=view.Min.X-.05 &&
             centers[i].X+plan.RollerDiameters[i]/2<=view.Max.X+.05).Take(1);
+        if (plan.Step is { } step && centers.Length > 0)
+        {
+            double radius = step.Diameter / 2;
+            int first = indices.First();
+            var center = centers.OrderByDescending(c => c.X - radius >= view.Min.X - .05 &&
+                c.X + radius <= view.Max.X + .05).ThenByDescending(c => c.X != centers[first].X).First();
+            double side = center.X + radius > view.Max.X + .05 ? -1 : 1;
+            w.DiameterDimension(center, radius, new Point2(center.X + side * radius * .4, center.Y - radius * .65));
+        }
         foreach(int i in indices)
         {
             var center=centers[i]; double radius=plan.RollerDiameters[i]/2;
@@ -263,13 +273,13 @@ internal static partial class MachiningDxf
         }
     }
 
-    static double[]? CustomPlanBoreEdges(MachiningPlan? plan, Map top)
+    static double[]? CustomPlanBoreEdges(MachiningPlan? plan, Map top, bool large)
     {
         if (plan?.UsesExplicitRollerMarks != true || top.Projection.ModelOrigin is not { } origin) return null;
         var edges = new List<double>();
         for (int i = 0; i < plan.RollerCenters.Length; i++)
         {
-            double radius = plan.RollerDiameters[i] / 2;
+            double radius = (large ? plan.Step!.Diameter : plan.RollerDiameters[i]) / 2;
             double offset = plan.RollerOffsets[i];
             if (Math.Abs(offset) >= radius) continue;
             double halfWidth = Math.Sqrt(radius * radius - offset * offset);

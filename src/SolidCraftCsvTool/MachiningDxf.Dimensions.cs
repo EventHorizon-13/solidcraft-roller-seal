@@ -32,15 +32,15 @@ internal static partial class MachiningDxf
 
     }
 
-    static void DrawPlanAnnotations(Writer w,Map top,IReadOnlyList<ArcPath> frontArcs,double[]? boreEdges=null)
+    static void DrawPlanAnnotations(Writer w,Map top,IReadOnlyList<ArcPath> frontArcs,double[]? boreEdges=null,double[]? lowerEdges=null)
     {
         bool previous=w.SuppressPlanTongueDetail;
         w.SuppressPlanTongueDetail=true;
-        try{DrawPlanGrooves(w,top,frontArcs,boreEdges);}finally{w.SuppressPlanTongueDetail=previous;}
+        try{DrawPlanGrooves(w,top,frontArcs,boreEdges,lowerEdges);}finally{w.SuppressPlanTongueDetail=previous;}
     }
     static void DrawEndAnnotations(Writer w,Map end)=>DrawEndSizeAndBevel(w,end);
 
-    static void DrawLowerDimensions(Writer w, Map map)
+    static void DrawLowerDimensions(Writer w, Map map, int reservedRows = 0)
     {
         Box2 bounds = map.Projection.Bounds;
         // A tongue can increase overall length beyond the main body. Preserve
@@ -52,8 +52,8 @@ internal static partial class MachiningDxf
              Math.Abs(Math.Max(edge.A.X, edge.B.X) - bounds.MaxX) < 0.05))
             .OrderByDescending(edge => Math.Abs(edge.A.X - edge.B.X)).FirstOrDefault();
         if (body != null)
-            Horizontal(w, map.P(body.A).X, map.P(body.B).X, map.Min.Y, map.Min.Y - w.DimensionRow, w.FormatDimension(Math.Abs(body.A.X - body.B.X)));
-        Horizontal(w, map.Min.X, map.Max.X, map.Min.Y, map.Min.Y - (body == null ? w.DimensionRow : w.DimensionRow*2), w.FormatDimension(map.Width));
+            Horizontal(w, map.P(body.A).X, map.P(body.B).X, map.Min.Y, map.Min.Y - (reservedRows + 1) * w.DimensionRow, w.FormatDimension(Math.Abs(body.A.X - body.B.X)));
+        Horizontal(w, map.Min.X, map.Max.X, map.Min.Y, map.Min.Y - (reservedRows + (body == null ? 1 : 2)) * w.DimensionRow, w.FormatDimension(map.Width));
     }
 
     static double[] AxisMarks(Projection2 view, bool axisX)
