@@ -6,6 +6,20 @@ internal static class CustomMachiningChecks
     {
         var standard = ModelRules.Validate([ModelRules.DefaultRow()])[0];
         var defaults = new MachiningPlan(standard);
+        foreach (bool back in new[] { false, true })
+        {
+            var step = new RollerStep(100, 160, back);
+            var row = new[] { "A", "5", "80", "115", "110", "200", "1", "1", "1", "1", "0", "0", "30", "30",
+                "82", "9", "85", "10", new CustomMachining(Step: step).Write() };
+            var prepared = ModelRules.Validate([row])[0];
+            var plan = new MachiningPlan(prepared);
+            if (plan.Step != step || plan.Width - step.Depth != 40 || plan.RollerCenters.Length != 6 ||
+                plan.RollerCenters[^1] != 575 || !plan.HasCustomRollers)
+                throw new InvalidOperationException("Stepped roller layout or CSV roundtrip failed.");
+            foreach (var invalid in new[] { step with { Depth = 0 }, step with { Depth = 200 },
+                step with { Diameter = 80 }, step with { Diameter = 115 } })
+                Reject(() => new MachiningPlan(prepared with { Machining = new CustomMachining(Step: invalid) }));
+        }
         if (defaults.HasCustomRollers || defaults.RollerOffsets.Any(value => value != 0) ||
             !defaults.Distances.SequenceEqual(new double[] { 60, 120, 120, 120, 120, 60 }))
             throw new InvalidOperationException("Blank roller fields must preserve the standard layout.");

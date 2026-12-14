@@ -23,17 +23,23 @@ public sealed record HoleArray(MachiningFace Face, HoleKind Kind, double U, doub
     [JsonIgnore] public double EffectivePocketHeight => Kind == HoleKind.SquareCounterbore ? PocketHeight ?? PocketSize : PocketSize;
 }
 
+public sealed record RollerStep(double Diameter, double Depth, bool FromBack = false)
+{
+    [JsonIgnore] public string Side => FromBack ? "背面" : "正面";
+}
+
 public sealed record CustomMachining(double?[]? RollerDistances = null, FaceCut[]? Cuts = null, HoleArray[]? Holes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? RollerDiameters = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double?[]? RollerChain = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? RollerOffsets = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double[]? RollerOffsets = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RollerStep? Step = null)
 {
     public const string Column = "非标加工";
     static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     [JsonIgnore]
     public bool HasCustomDistances => RollerDistances?.Any(value => value.HasValue) == true;
     [JsonIgnore]
-    public bool IsEmpty => !HasCustomDistances && RollerChain is null && RollerDiameters is null && RollerOffsets is null && Cuts is not { Length: > 0 } && Holes is not { Length: > 0 };
+    public bool IsEmpty => Step is null && !HasCustomDistances && RollerChain is null && RollerDiameters is null && RollerOffsets is null && Cuts is not { Length: > 0 } && Holes is not { Length: > 0 };
 
     public static CustomMachining Read(string text)
     {
@@ -155,6 +161,7 @@ internal sealed class MachiningPlan
     public double[] RollerCenters { get; }
     public double[] RollerDiameters { get; }
     public double[] RollerOffsets { get; }
+    public RollerStep? Step { get; }
     public double CountForTemplate => RollerCenters.Length - (LeftHalf ? .5 : 0) - (RightHalf ? .5 : 0);
     public bool DefinesRollerLayout { get; }
     public bool UsesExplicitRollerMarks { get; }
@@ -173,7 +180,8 @@ internal sealed class MachiningPlan
         bool standardLeft = Get("左半孔开关") == 1;
         bool standardRight = Get("右半孔开关") == 1;
         DefinesRollerLayout = custom.RollerChain is not null;
-        UsesExplicitRollerMarks = DefinesRollerLayout || custom.RollerOffsets is not null;
+        Step = custom.Step;
+        UsesExplicitRollerMarks = Step != null || DefinesRollerLayout || custom.RollerOffsets is not null;
         HasCustomRollers = UsesExplicitRollerMarks || custom.HasCustomDistances || custom.RollerDiameters is not null;
 
         int count;
@@ -222,7 +230,15 @@ internal sealed class MachiningPlan
         if (!double.IsFinite(Length) || Length <= 0) throw new InvalidDataException("基体长度必须大于 0。");
         RollerDiameters = ExpandDiameters(custom.RollerDiameters ?? [Diameter], count, "辊孔");
         RollerOffsets = ExpandPerRoller(custom.RollerOffsets ?? [0], count, "辊孔圆心上下偏移");
-        if (UsesExplicitRollerMarks || custom.RollerDiameters is not null) ValidateRollers();
+        if (UsesExplicitRollerMarks || custom.RollerDiameters is not null) ValidateRollers(RollerDiameters);
+        if (Step is { } step)
+        {
+            if (!double.IsFinite(step.Depth) || step.Depth <= 0 || step.Depth >= Width)
+                throw new InvalidDataException($"变径深度必须大于 0 且小于密封宽度 {Width:g} mm。");
+            if (!double.IsFinite(step.Diameter) || step.Diameter <= RollerDiameters.Max())
+                throw new InvalidDataException("变径大径必须大于所有辊孔的小径。");
+            ValidateRollers(Enumerable.Repeat(step.Diameter, count).ToArray());
+        }
 
         Cuts = (custom.Cuts ?? []).Select(cut =>
         {
@@ -245,10 +261,18 @@ internal sealed class MachiningPlan
                     throw new InvalidDataException($"{position} 的孔位重复。");
                 double z = hole.Face == MachiningFace.Front ? center.Y - Height : 0;
                 if (RollerCenters.Where((x, i) =>
-                    Math.Pow(x - center.X, 2) + Math.Pow(RollerOffsets[i] - z, 2) <= Math.Pow(RollerDiameters[i] / 2, 2)).Any())
+                    Math.Pow(x - center.X, 2) + Math.Pow(RollerOffsets[i] - z, 2) <= Math.Pow(OpeningDiameter(i, hole.Face, center.Y) / 2, 2)).Any())
                     throw new InvalidDataException($"{position} 的孔中心落在辊孔开口内。");
             }
         }
+    }
+
+    double OpeningDiameter(int i, MachiningFace face, double y)
+    {
+        if (Step is null) return RollerDiameters[i];
+        double fromFront = face == MachiningFace.Top ? y : 0;
+        return (Step.FromBack ? Width - fromFront : fromFront) <= Step.Depth
+            ? Step.Diameter : RollerDiameters[i];
     }
 
     static double[] ExpandPerRoller(double[] values, int count, string label)
@@ -259,11 +283,11 @@ internal sealed class MachiningPlan
         return values.Length == 1 ? Enumerable.Repeat(values[0], count).ToArray() : values;
     }
 
-    void ValidateRollers()
+    void ValidateRollers(double[] diameters)
     {
         for (int i = 0; i < RollerCenters.Length; i++)
         {
-            double x = RollerCenters[i], z = RollerOffsets[i], radius = RollerDiameters[i] / 2;
+            double x = RollerCenters[i], z = RollerOffsets[i], radius = diameters[i] / 2;
             double outsideX = Math.Max(0, Math.Max(-x, x - Length));
             double above = Math.Max(0, z);
             if (double.Hypot(outsideX, above) >= radius)
@@ -277,7 +301,7 @@ internal sealed class MachiningPlan
                 throw new InvalidDataException($"辊孔 {i + 1} 会切到未指定开口的端面，请核对孔径与端距。");
             for (int j = i - 1; j >= 0; j--)
             {
-                if (double.Hypot(x - RollerCenters[j], z - RollerOffsets[j]) <= radius + RollerDiameters[j] / 2)
+                if (double.Hypot(x - RollerCenters[j], z - RollerOffsets[j]) <= radius + diameters[j] / 2)
                     throw new InvalidDataException($"辊孔 {j + 1} 和 {i + 1} 相交或相切，请核对中心距、直径与偏移。");
             }
         }

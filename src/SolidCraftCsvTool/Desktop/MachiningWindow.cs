@@ -89,6 +89,9 @@ internal sealed class MachiningWindow : Window
     readonly TabControl tabs = new();
     readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, Margin = new(0, 8, 0, 0) };
     readonly TextBox rollerChain = new();
+    readonly TextBox stepDiameter = new();
+    readonly TextBox stepDepth = new();
+    readonly ComboBox stepSide = new() { ItemsSource = new[] { "正面", "背面" }, SelectedIndex = 0 };
     readonly TextBox rollerOffsets = new();
     double?[]? legacyRollerDistances;
     readonly TextBox rollerDiameters = new();
@@ -158,11 +161,25 @@ internal sealed class MachiningWindow : Window
         if (current.RollerDiameters is { } diameters) rollerDiameters.Text = Join(diameters);
         if (current.RollerOffsets is { } offsets) rollerOffsets.Text = Join(offsets);
         pane.Children.Add(SectionTitle("辊孔圆心位置"));
-        pane.Children.Add(Hint("孔距链与孔径在主界面直接编辑；此处仅设置圆心上下偏移。"));
+        pane.Children.Add(Hint("孔距链与孔径在主界面直接编辑；变径时主表孔径填小径。"));
         pane.Children.Add(Field("圆心上下偏移（mm）", rollerOffsets));
         rollerOffsets.ToolTip = "以基体上表面为 0；向上为正，向下为负。例如 0*2,-5,0*3。留空为 0。";
         pane.Children.Add(Hint("向上为正，向下为负；留空为 0。"));
         rollerOffsets.TextChanged += (_, _) => QueuePreview();
+        pane.Children.Add(SectionTitle("同心变径（全部辊孔，含端部半孔）"));
+        pane.Children.Add(Hint("等径孔请留空。例：主表孔径 80、宽度 200，大径 100、深度 160，另一侧留 40。"));
+        pane.Children.Add(Field("大径（mm）", stepDiameter));
+        pane.Children.Add(Field("大径深度（mm）", stepDepth));
+        pane.Children.Add(Field("大径开孔面", stepSide));
+        if (current.Step is { } step)
+        {
+            stepDiameter.Text = F(step.Diameter);
+            stepDepth.Text = F(step.Depth);
+            stepSide.SelectedIndex = step.FromBack ? 1 : 0;
+        }
+        stepDiameter.TextChanged += (_, _) => QueuePreview();
+        stepDepth.TextChanged += (_, _) => QueuePreview();
+        stepSide.SelectionChanged += (_, _) => QueuePreview();
         tabs.Items.Add(new TabItem { Header = "非标辊孔", Content = PreviewAndEditor(sketch, pane) });
     }
 
@@ -478,6 +495,7 @@ internal sealed class MachiningWindow : Window
         public double FaceHeight { get; set; } = 1;
         public MachiningFace Face { get; set; }
         public (double X, double Offset, double Radius)[] Rollers { get; set; } = [];
+        public RollerStep? Step { get; set; }
         public List<Point2[]> Cuts { get; } = [];
         public List<(string Label, Point2 A, Point2 B)> CutLabels { get; } = [];
         public List<(HoleArray Hole, DrillPoint Point)> Holes { get; } = [];
@@ -502,11 +520,27 @@ internal sealed class MachiningWindow : Window
             foreach (var (center, offset, radius) in Rollers)
             {
                 if (Face == MachiningFace.Front)
-                    context.DrawEllipse(fill, neutral, Local(center, FaceHeight + offset), radius * scale, radius * scale);
-                else if (Face == MachiningFace.Top && Math.Abs(offset) < radius)
                 {
-                    double halfWidth = Math.Sqrt(radius * radius - offset * offset);
-                    context.DrawRectangle(fill, neutral, new Rect(Local(center - halfWidth, FaceHeight), Local(center + halfWidth, 0)));
+                    var origin = Local(center, FaceHeight + offset);
+                    if (Step is { } step)
+                        context.DrawEllipse(fill, accent, origin, step.Diameter * scale / 2, step.Diameter * scale / 2);
+                    context.DrawEllipse(fill, neutral, origin, radius * scale, radius * scale);
+                }
+                else if (Face == MachiningFace.Top)
+                {
+                    void Opening(double r, double start, double end, Pen pen)
+                    {
+                        if (Math.Abs(offset) >= r) return;
+                        double half = Math.Sqrt(r * r - offset * offset);
+                        context.DrawRectangle(fill, pen, new Rect(Local(center - half, end), Local(center + half, start)));
+                    }
+                    if (Step is { } step)
+                    {
+                        double split = step.FromBack ? FaceHeight - step.Depth : step.Depth;
+                        Opening(step.Diameter / 2, step.FromBack ? split : 0, step.FromBack ? FaceHeight : split, accent);
+                        Opening(radius, step.FromBack ? 0 : split, step.FromBack ? split : FaceHeight, neutral);
+                    }
+                    else Opening(radius, 0, FaceHeight, neutral);
                 }
             }
             foreach (var points in Cuts)
@@ -564,7 +598,10 @@ internal sealed class MachiningWindow : Window
         double[]? diameters = string.IsNullOrWhiteSpace(rollerDiameters.Text) ? null : Numbers(rollerDiameters.Text, "辊孔直径");
         double[]? offsets = string.IsNullOrWhiteSpace(rollerOffsets.Text) ? null : Numbers(rollerOffsets.Text, "辊孔圆心上下偏移");
         bool unchangedLegacy = chain != null && legacyRollerDistances != null && chain.SequenceEqual(legacyRollerDistances);
-        return new CustomMachining(RollerDistances: unchangedLegacy ? legacyRollerDistances : null,
+        RollerStep? step = null;
+        if (!string.IsNullOrWhiteSpace(stepDiameter.Text) || !string.IsNullOrWhiteSpace(stepDepth.Text))
+            step = new RollerStep(Number(stepDiameter.Text, "大径"), Number(stepDepth.Text, "大径深度"), stepSide.SelectedIndex == 1);
+        return new CustomMachining(Step: step, RollerDistances: unchangedLegacy ? legacyRollerDistances : null,
             RollerDiameters: diameters, RollerChain: unchangedLegacy ? null : chain, RollerOffsets: offsets);
     }
 
@@ -598,6 +635,8 @@ internal sealed class MachiningWindow : Window
         rollerSummary.Text = rollerError == null
             ? $"基体长度 {Display(plan.Length)} mm    辊孔数 {Display(plan.CountForTemplate)}    左端距 {Display(plan.Distances[0])} mm    右端距 {Display(plan.Distances[^1])} mm"
             : $"辊孔参数待修正，示意图显示标准基体。{rollerError}";
+        if (rollerError == null && plan.Step is { } step)
+            rollerSummary.Text += $"    {step.Side} Φ{Display(step.Diameter)} 深 {Display(step.Depth)}，另一侧留 {Display(plan.Width - step.Depth)} mm";
         var rollers = plan.RollerCenters.Select((x, i) => (x, plan.RollerOffsets[i], plan.RollerDiameters[i] / 2)).ToArray();
         UpdateSketch(rollerPreview, MachiningFace.Front);
         foreach (var (face, preview) in previews) UpdateSketch(preview, face);
@@ -617,6 +656,7 @@ internal sealed class MachiningWindow : Window
         {
             (sketch.FaceWidth, sketch.FaceHeight, _) = plan.Size(face);
             sketch.Face = face;
+            sketch.Step = plan.Step;
             sketch.Rollers = rollers;
             sketch.Cuts.Clear();
             sketch.CutLabels.Clear();

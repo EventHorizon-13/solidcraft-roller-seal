@@ -36,6 +36,20 @@ internal static class CustomMachiningModel
                     targets = new[] { Body },
                     name = $"非标辊孔 {i + 1}"
                 });
+                if (plan.Step is { } step)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await client.ExecuteAsync("solid.cylinder", new
+                    {
+                        @base = new object[] { Format(plan.RollerCenters[i]), step.FromBack ? "密封宽度/2+1" : "-密封宽度/2-1", Format(plan.RollerOffsets[i]) },
+                        axis = new[] { 0, step.FromBack ? -1 : 1, 0 },
+                        radius = Format(step.Diameter / 2),
+                        height = Format(step.Depth + 1),
+                        operation = "cut",
+                        targets = new[] { Body },
+                        name = $"变径辊孔 {i + 1}"
+                    });
+                }
             }
             _ = await MaterialVolumeAsync(client);
         }

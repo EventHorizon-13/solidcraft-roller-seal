@@ -135,7 +135,9 @@ internal sealed class DesktopSettings
     public DrawingOptions drawing {get;set;}=new();
     [System.Text.Json.Serialization.JsonIgnore]
     public AppearanceMode Appearance=>Enum.TryParse<AppearanceMode>(themeMode,out var mode)&&Enum.IsDefined(mode)?mode:AppearanceMode.Automatic;
-    static string SettingsPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SolidCraft","csv-tool","settings.json");
+    static string SettingsPath => Environment.GetCommandLineArgs().Contains("--smoke-test")
+        ? Path.Combine(AppContext.BaseDirectory, "smoke-settings.json")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SolidCraft","csv-tool","settings.json");
     public static DesktopSettings Load()
     {
         try{return File.Exists(SettingsPath)?JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(SettingsPath))??new():new();}

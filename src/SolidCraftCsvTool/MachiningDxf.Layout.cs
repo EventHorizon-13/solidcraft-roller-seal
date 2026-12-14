@@ -45,6 +45,13 @@ internal static partial class MachiningDxf
             DrawView(writer,top);
             DrawPlanAnnotations(writer,top,frontArcs.Where(a=>Math.Abs(a.Center.Y-front.Max.Y)<.08||Math.Abs(a.Center.Y-front.Min.Y)<.08).ToArray(),
                 CustomPlanBoreEdges(page.Plan, top));
+            if (page.Plan is { Step: { } step } plan)
+            {
+                double split = step.FromBack ? top.Max.Y - step.Depth : top.Min.Y + step.Depth;
+                double lane = top.Min.X - 2 * writer.DimensionRow;
+                Vertical(writer, top.Min.X, lane, top.Min.Y, split, writer.FormatDimension(split - top.Min.Y));
+                Vertical(writer, top.Min.X, lane, split, top.Max.Y, writer.FormatDimension(top.Max.Y - split));
+            }
             DrawMachiningDimensions(writer,top,page.Plan,MachiningFace.Top);
         });
         var endScene=writer.Record(()=> {DrawView(writer,end);DrawEndAnnotations(writer,end);DrawMachiningDimensions(writer,end,page.Plan,MachiningFace.Left);});
@@ -56,6 +63,15 @@ internal static partial class MachiningDxf
             double y = result.Bounds.MinY - writer.DimensionRow;
             var notes = writer.Record(() =>
             {
+                if (page.Plan is { Step: { } step } plan)
+                {
+                    string small = plan.RollerDiameters.Distinct().Count() == 1
+                        ? $"直径{plan.RollerDiameters[0]:0.###}" : "小径见主视图";
+                    string label = $"全部辊孔同心变径：{step.Side} 直径{step.Diameter:0.###} 深 {step.Depth:0.###}，另一侧 {small} 长 {plan.Width - step.Depth:0.###}";
+                    double height = writer.DimensionTextHeight;
+                    writer.Text(label, new(TextWidth(label, height) / 2, y), height, "TITLE");
+                    y -= height * 1.55;
+                }
                 foreach (string note in machining.DrawingNotes())
                 {
                     double textHeight = writer.DimensionTextHeight;
