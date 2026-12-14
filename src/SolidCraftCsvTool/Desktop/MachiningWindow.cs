@@ -424,6 +424,12 @@ internal sealed class MachiningWindow : Window
             RowHeight = 28, ColumnHeaderHeight = 28, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
+        grid.SetResourceReference(Control.BackgroundProperty, "DesktopSurfaceBrush");
+        grid.SetResourceReference(Control.ForegroundProperty, "DesktopTextBrush");
+        grid.SetResourceReference(Control.BorderBrushProperty, "DesktopBorderBrush");
+        grid.SetResourceReference(DataGrid.RowBackgroundProperty, "DesktopSurfaceBrush");
+        grid.SetResourceReference(DataGrid.AlternatingRowBackgroundProperty, "DesktopRowAlternateBrush");
+        grid.SetResourceReference(DataGrid.HorizontalGridLinesBrushProperty, "GridCellBorderBrush");
         if (Owner is MainWindow main && main.FindName("grid") is DataGrid sourceGrid)
         {
             grid.CellStyle = sourceGrid.CellStyle;
@@ -431,8 +437,9 @@ internal sealed class MachiningWindow : Window
             var header = new Style(typeof(DataGridColumnHeader));
             header.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
             header.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
-            foreach (var property in new[] { Control.BackgroundProperty, Control.ForegroundProperty, Control.BorderBrushProperty })
-                header.Setters.Add(new Setter(property, new Binding(property.Name) { Source = grid }));
+            header.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("DesktopHeaderBrush")));
+            header.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("DesktopTextBrush")));
+            header.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension("GridCellBorderBrush")));
             grid.ColumnHeaderStyle = header;
         }
         DesktopChrome.EnableShiftWheel(grid);
@@ -491,6 +498,20 @@ internal sealed class MachiningWindow : Window
 
     sealed class Schematic : FrameworkElement
     {
+        static readonly DependencyProperty InkProperty = BrushProperty("Ink");
+        static readonly DependencyProperty AccentProperty = BrushProperty("Accent");
+        static readonly DependencyProperty FillProperty = BrushProperty("Fill");
+
+        static DependencyProperty BrushProperty(string name) => DependencyProperty.Register(name, typeof(Brush),
+            typeof(Schematic), new FrameworkPropertyMetadata(Brushes.Black, FrameworkPropertyMetadataOptions.AffectsRender));
+
+        public Schematic()
+        {
+            SetResourceReference(InkProperty, "TabUnselectedForegroundBrush");
+            SetResourceReference(AccentProperty, "TabIndicatorBrush");
+            SetResourceReference(FillProperty, "TabSelectedBackgroundBrush");
+        }
+
         public double FaceWidth { get; set; } = 1;
         public double FaceHeight { get; set; } = 1;
         public MachiningFace Face { get; set; }
@@ -510,10 +531,9 @@ internal sealed class MachiningWindow : Window
             double x = (ActualWidth - (right + left) * scale) / 2;
             double y = (ActualHeight + top * scale) / 2;
             Point Local(double left, double bottom) => new(x + left * scale, y - bottom * scale);
-            Brush Resource(string key) => (Brush)FindResource(key);
-            var neutral = new Pen(Resource("TabUnselectedForegroundBrush"), 1);
-            var accent = new Pen(Resource("TabIndicatorBrush"), 1.2);
-            var fill = Resource("TabSelectedBackgroundBrush");
+            var neutral = new Pen((Brush)GetValue(InkProperty), 1);
+            var accent = new Pen((Brush)GetValue(AccentProperty), 1.2);
+            var fill = (Brush)GetValue(FillProperty);
             var box = new Rect(Local(0, FaceHeight), Local(FaceWidth, 0));
             context.DrawRectangle(null, neutral, box);
             context.PushClip(new RectangleGeometry(box));
@@ -578,7 +598,7 @@ internal sealed class MachiningWindow : Window
                 context.DrawLine(accent, q, q1);
                 context.DrawLine(accent, p1, q1);
                 var text = new FormattedText(label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                    new Typeface("Segoe UI"), 12, Resource("TabUnselectedForegroundBrush"), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                    new Typeface("Segoe UI"), 12, neutral.Brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
                 var center = new Point((p1.X+q1.X)/2, (p1.Y+q1.Y)/2);
                 context.DrawText(text, new Point(center.X-text.Width/2, center.Y-text.Height-2));
             }

@@ -25,13 +25,12 @@ public partial class MainWindow : Window
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     static extern bool EnableWindow(IntPtr handle, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] bool enable);
     DrawingOptions drawingOptions;
-    AppearanceMode appearance;
     const int ControlPort=7878;
     const double CombinedGap=10;
     string nativeTemplatePath="";
     internal MainWindow(DesktopSettings settings)
     {
-        this.settings=settings;drawingOptions=settings.drawing??new();appearance=settings.Appearance;
+        this.settings=settings;drawingOptions=settings.drawing??new();
         InitializeComponent();
         InitializeInlinePreview();
         OutputLayout.SizeChanged += (_, _) => ResizeOutputSettings();
@@ -256,7 +255,7 @@ public partial class MainWindow : Window
     internal void SaveSettings()
     {
         settings.output=output.Text;settings.taskCsv=true;
-        settings.themeMode=appearance.ToString();settings.drawing=drawingOptions;
+        settings.drawing=drawingOptions;
         string sharedName=OutputNames.SharedBase(outputBase.Text,displayedStamp);
         settings.outputBase=sharedName==OutputNames.DefaultCustomBase(displayedStamp)?null:sharedName;
         settings.topmost=Topmost;
@@ -447,9 +446,17 @@ public partial class MainWindow : Window
     void CheckRows(object sender,RoutedEventArgs e)=>Guard(()=>SetStatus($"{ModelRules.Validate(GetRows()).Count} 行参数检查通过"));
     void ConfigureDrawing(object sender,RoutedEventArgs e)=>Guard(()=>
     {
-        var dialog=new SettingsWindow(drawingOptions,appearance,settings.overwrite,settings.combined){Owner=this};
-        if(ReferenceEquals(sender,titleSettings))dialog.Tabs.SelectedIndex=3;
-        if(dialog.ShowDialog()==true){drawingOptions=dialog.Value;appearance=dialog.Appearance;settings.overwrite=dialog.OverwriteFiles;settings.combined=dialog.CombineStep;SaveSettings();MarkInlinePreviewStale();Log("设置已保存。");}
+        var dialog = new SettingsWindow(drawingOptions, settings.Appearance, settings.overwrite, settings.combined, settings.theme) { Owner = this };
+        if (ReferenceEquals(sender, titleSettings)) dialog.Tabs.SelectedIndex = 3;
+        if (dialog.ShowDialog() != true) return;
+        if (drawingOptions != dialog.Value) MarkInlinePreviewStale();
+        drawingOptions = dialog.Value;
+        settings.themeMode = dialog.Appearance.ToString();
+        settings.theme = dialog.Theme;
+        settings.overwrite = dialog.OverwriteFiles;
+        settings.combined = dialog.CombineStep;
+        SaveSettings();
+        Log("设置已保存。");
     });
     void ShowAbout(object sender,RoutedEventArgs e)=>new AboutWindow{Owner=this}.ShowDialog();
     async void PreviewClick(object sender, RoutedEventArgs e) => await RunPreview();

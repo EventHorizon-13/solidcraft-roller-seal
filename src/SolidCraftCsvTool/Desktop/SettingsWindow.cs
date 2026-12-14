@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using Microsoft.Win32;
 using System.Windows.Media;
@@ -11,9 +12,12 @@ internal sealed class SettingsWindow : Window
 {
     readonly DrawingOptions initial;
     readonly AppearanceMode initialAppearance;
+    readonly string initialTheme;
+    sealed record ModeChoice(AppearanceMode Mode, string Name);
     readonly TextBox template=Field(),fonts=Field(),hidden=Field(),viewGap=Field(),margin=Field(),sheetGap=Field();
     readonly ComboBox styles=new(){MinHeight=28,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(0,3,0,3)};
-    readonly ComboBox appearance=new(){MinWidth=190,MinHeight=28,VerticalContentAlignment=VerticalAlignment.Center};
+    readonly ComboBox appearance = AppearanceField("深浅模式");
+    readonly ComboBox theme = AppearanceField("界面主题");
     readonly CheckBox frame=new(){Content="添加图框与标题栏",Margin=new Thickness(0,8,0,8)};
     readonly CheckBox overwriteFiles=new(){Content="覆盖文件",Margin=new Thickness(0,4,0,4)};
     readonly CheckBox combineStep=new(){Content="合并 STEP",Margin=new Thickness(0,4,0,4),ToolTip="仅导出完整项目时生效"};
@@ -22,12 +26,15 @@ internal sealed class SettingsWindow : Window
     readonly Dictionary<string,string> titleValues;
     internal readonly TabControl Tabs=new();
     public DrawingOptions Value {get;private set;}
-    public AppearanceMode Appearance=>(AppearanceMode)appearance.SelectedIndex;
+    public AppearanceMode Appearance => (appearance.SelectedItem as ModeChoice)?.Mode ?? initialAppearance;
+    public string Theme => (theme.SelectedItem as ThemeChoice)?.Id ?? initialTheme;
     public bool OverwriteFiles=>overwriteFiles.IsChecked==true;
     public bool CombineStep=>combineStep.IsChecked==true;
-    internal SettingsWindow(DrawingOptions initial,AppearanceMode mode,bool overwrite=false,bool combined=true)
+    internal SettingsWindow(DrawingOptions initial, AppearanceMode mode, bool overwrite = false,
+        bool combined = true, string themeId = ThemePalette.Default)
     {
         this.initial=initial;Value=initial;initialAppearance=mode;titleValues=new(initial.TitleBlockAttributes??[],StringComparer.OrdinalIgnoreCase);
+        initialTheme = ThemePalette.Resolve(themeId).Id;
         DesktopChrome.Apply(this);
         Title = "设置";
         Width = Math.Min(800, SystemParameters.WorkArea.Width);
@@ -39,12 +46,27 @@ internal sealed class SettingsWindow : Window
         Tabs.ItemContainerStyle = DesktopChrome.TabStyle();
         Tabs.Background=Brushes.Transparent;
         Tabs.Margin = new(14, 0, 14, 8);
-        appearance.ItemsSource=new[]{"自动（跟随系统）","深色","浅色"};appearance.SelectedIndex=(int)mode;
-        var general=Rows();Add(general,"外观主题",appearance);
+        appearance.DisplayMemberPath = nameof(ModeChoice.Name);
+        appearance.SelectedValuePath = nameof(ModeChoice.Mode);
+        appearance.ItemsSource = new ModeChoice[]
+        {
+            new(AppearanceMode.Automatic, "跟随系统"), new(AppearanceMode.Light, "浅色"), new(AppearanceMode.Dark, "深色")
+        };
+        appearance.SelectedValue = mode;
+        theme.DisplayMemberPath = nameof(ThemeChoice.Name);
+        theme.SelectedValuePath = nameof(ThemeChoice.Id);
+        theme.ItemsSource = ThemePalette.Choices;
+        theme.SelectedValue = initialTheme;
+        var general = Rows();
+        Add(general, "深浅模式", appearance);
+        Add(general, "界面主题", theme);
+        Add(general, "主题预览", ThemeSample());
         overwriteFiles.IsChecked=overwrite;combineStep.IsChecked=combined;
         var exports=new StackPanel{Orientation=Orientation.Vertical};exports.Children.Add(overwriteFiles);exports.Children.Add(combineStep);
         Add(general,"导出选项",exports);
-        Page("常规", "常规设置", "自动模式会跟随 Windows 的深浅色设置。", general);
+        Page("常规", "常规设置", SystemParameters.HighContrast
+            ? "当前使用 Windows 对比度主题。退出对比度主题后将应用所选配色。"
+            : "切换时即时预览。取消或关闭窗口可恢复原来的外观。", general);
         template.IsReadOnly=true;fonts.IsReadOnly=true;
         System.Windows.Automation.AutomationProperties.SetName(template, "DXF 图框模板");
         System.Windows.Automation.AutomationProperties.SetName(fonts, "SHX 字体目录");template.Text=initial.TemplatePath;fonts.Text=initial.FontDirectory;
@@ -58,8 +80,12 @@ internal sealed class SettingsWindow : Window
         Page("标题栏属性", "标题栏属性", null, titles);titles.IsEnabled=frame.IsChecked==true;
         frame.Checked+=(_,_)=>titles.IsEnabled=true;frame.Unchecked+=(_,_)=>titles.IsEnabled=false;
         LoadTemplate(initial.DimensionStyleName);
-        appearance.SelectionChanged+=(_,_)=>DesktopApp.SetAppearance(Appearance);
-        Closing+=(_,_)=>{if(DialogResult!=true)DesktopApp.SetAppearance(initialAppearance);};
+        appearance.SelectionChanged += PreviewAppearance;
+        theme.SelectionChanged += PreviewAppearance;
+        Closing += (_, _) =>
+        {
+            if (DialogResult != true) DesktopApp.SetAppearance(initialAppearance, initialTheme);
+        };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var cancel = DesktopChrome.Button("取消");
         cancel.MinWidth = 80; cancel.IsCancel = true; cancel.Margin = new(0, 0, 8, 0);
@@ -69,6 +95,36 @@ internal sealed class SettingsWindow : Window
         buttons.Children.Add(save);
         Content = DesktopChrome.Dialog(Tabs, buttons, DesktopChrome.Header("设置"));
     }
+    void PreviewAppearance(object sender, SelectionChangedEventArgs e)
+    {
+        if (appearance.SelectedItem != null && theme.SelectedItem != null)
+            DesktopApp.SetAppearance(Appearance, Theme);
+    }
+
+    static ComboBox AppearanceField(string label)
+    {
+        var field = new ComboBox { MinHeight = 30, Margin = new(0, 3, 0, 3), VerticalContentAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(field, label);
+        return field;
+    }
+
+    static FrameworkElement ThemeSample()
+    {
+        var samples = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 4, 0, 5) };
+        void Swatch(string label, string background, string foreground)
+        {
+            var text = new TextBlock { Text = label };
+            text.SetResourceReference(TextBlock.ForegroundProperty, foreground);
+            var swatch = new Border { Child = text, Padding = new(12, 6, 12, 6), CornerRadius = new(4), Margin = new(0, 0, 6, 0) };
+            swatch.SetResourceReference(Border.BackgroundProperty, background);
+            samples.Children.Add(swatch);
+        }
+        Swatch("普通文字", "DesktopHeaderBrush", "DesktopTextBrush");
+        Swatch("选中项", "GridSelectionBackgroundBrush", "GridSelectionForegroundBrush");
+        Swatch("主要操作", "WorkspacePrimaryBrush", "WorkspacePrimaryTextBrush");
+        return samples;
+    }
+
     static TextBox Field()=>new(){MinHeight=28,VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(0,3,0,3)};
     static Grid Rows()
     {
@@ -142,7 +198,13 @@ internal sealed class SettingsWindow : Window
         try
         {
             RememberTitles();var value=initial with{TemplatePath=template.Text,FontDirectory=fonts.Text,DimensionStyleName=Convert.ToString(styles.SelectedItem)??"_5",HiddenLineScale=Number(hidden,"隐藏线比例"),ViewGap=Number(viewGap,"视图间距"),FrameMargin=Number(margin,"图框留白"),SheetGap=Number(sheetGap,"图纸间距"),IncludeFrame=frame.IsChecked==true,TitleBlockAttributes=new(titleValues,StringComparer.OrdinalIgnoreCase)};
-            _=DrawingResources.Load(value);Value=value;DialogResult=true;
+            _ = DrawingResources.Load(value);
+            // A theme preview must not invalidate an up-to-date drawing or materialize untouched title fields.
+            var previous = initial.TitleBlockAttributes ?? [];
+            if (titleValues.All(p => p.Value == (previous.GetValueOrDefault(p.Key) ?? "")))
+                value = value with { TitleBlockAttributes = previous };
+            Value = value;
+            DialogResult = true;
         }
         catch(Exception ex){DesktopChrome.Notice(this, "请检查设置", ex.Message, warning: true);}
     }

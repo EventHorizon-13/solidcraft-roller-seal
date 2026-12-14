@@ -25,6 +25,7 @@
     <Compile Include="../src/SolidCraftCsvTool/AppBuildInfo.cs" Link="AppBuildInfo.cs" />
     <Compile Include="../src/SolidCraftCsvTool/Dxf2010Compatibility.cs" Link="Dxf2010Compatibility.cs" />
     <Compile Include="../src/SolidCraftCsvTool/DrawingOptions.cs" Link="DrawingOptions.cs" />
+    <Compile Include="../src/SolidCraftCsvTool/Desktop/ThemePalette.cs" Link="ThemePalette.cs" />
     <Compile Include="../src/SolidCraftCsvTool/MachiningDxf.Layout.cs" Link="MachiningDxf.Layout.cs" />
     <Compile Include="../src/SolidCraftCsvTool/MachiningDxf.Features.cs" Link="MachiningDxf.Features.cs" />
     <AssemblyMetadata Include="BuildDate" Value="$(BuildDate)" />

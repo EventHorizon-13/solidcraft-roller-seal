@@ -185,6 +185,84 @@ internal static class DesktopSmoke
         using var file = File.Create(path);
         encoder.Save(file);
     }
+    static async Task VerifyThemeSettings(MainWindow window, string? screenshot)
+    {
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<DesktopSettings>("""{"themeMode":"Dark","overwrite":true}""");
+        if (legacy is not { Appearance: AppearanceMode.Dark, theme: "fluent", overwrite: true })
+            throw new InvalidOperationException("旧设置未保留原深浅模式、Fluent 外观和导出选项。");
+        var contrast = ThemeResources.Create("ochre", dark: true, highContrast: true);
+        if (!Equals(contrast["WorkspacePrimaryBrush"], SystemColors.HighlightBrush) ||
+            !Equals(contrast["DesktopTextBrush"], SystemColors.WindowTextBrush) || contrast.Contains("ButtonBackground"))
+            throw new InvalidOperationException("对比度主题未保留系统颜色。");
+
+        var open = All(window).OfType<Button>().Single(b => AutomationProperties.GetName(b) == "应用与图纸设置");
+        window.SaveSettings(); // --smoke-test uses an isolated settings file beside the executable.
+        var original = DesktopSettings.Load();
+
+        void VerifyBrush(Brush? brush, ThemeColor expected, string role)
+        {
+            if (!SystemParameters.HighContrast &&
+                (brush is not SolidColorBrush solid || solid.Color != Color.FromRgb(expected.R, expected.G, expected.B)))
+                throw new InvalidOperationException($"{role} 未应用所选界面主题：{brush}。");
+        }
+        void VerifyMain(ThemePalette palette)
+        {
+            VerifyBrush(window.Background, palette.Window, "主窗口");
+            VerifyBrush(((DataGrid)window.FindName("grid")).Background, palette.Surface, "参数表");
+            VerifyBrush(((Button)window.FindName("preview")).Background, palette.Accent, "生成预览");
+            VerifyBrush((Brush)window.FindResource("GridSelectionBackgroundBrush"), palette.Selection, "选中项");
+            VerifyBrush((Brush)window.FindResource("DesktopGridCheckFillBrush"), palette.CheckFill, "复选框");
+        }
+
+        async Task Edit(AppearanceMode mode, string theme, bool save)
+        {
+            var previous = DesktopSettings.Load();
+            // Drive the actual modal dialog inside ShowDialog's dispatcher loop.
+            var interaction = window.Dispatcher.InvokeAsync(() =>
+            {
+                var dialog = window.OwnedWindows.OfType<SettingsWindow>().Single();
+                try
+                {
+                    ComboBox Field(string name) => All(dialog).OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == name);
+                    if (dialog.Appearance != previous.Appearance || dialog.Theme != previous.theme || Field("界面主题").Items.Count != 10)
+                        throw new InvalidOperationException("重新打开设置时主题选项不正确。");
+                    Field("深浅模式").SelectedValue = mode;
+                    Field("界面主题").SelectedValue = theme;
+                    window.UpdateLayout();
+                    dialog.UpdateLayout();
+                    var commit = All(dialog).OfType<Button>().Single(b => Equals(b.Content, "保存"));
+                    if (mode != AppearanceMode.Automatic)
+                    {
+                        var palette = new ThemePalette(theme, mode == AppearanceMode.Dark);
+                        VerifyMain(palette);
+                        VerifyBrush(dialog.Background, palette.Window, "设置窗口");
+                        VerifyBrush(commit.Background, palette.Accent, "保存按钮");
+                        VerifyContrast(dialog);
+                        if (screenshot != null) Capture(dialog, Path.ChangeExtension(screenshot, $"settings-{theme}.png"));
+                    }
+                    if (save) commit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    // Closing without Save takes the same rollback path as Cancel/Esc.
+                }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            }, DispatcherPriority.ApplicationIdle);
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await interaction;
+            await Settle(window);
+            var persisted = DesktopSettings.Load();
+            if (persisted.Appearance != (save ? mode : previous.Appearance) || persisted.theme != (save ? theme : previous.theme)
+                || persisted.combined != original.combined || persisted.overwrite != original.overwrite)
+                throw new InvalidOperationException("主题保存或取消影响了原有设置。");
+            if (!string.IsNullOrEmpty(((TextBlock)window.FindName("PreviewState")).Text))
+                throw new InvalidOperationException("仅切换界面主题导致图纸预览过期。");
+        }
+
+        await Edit(AppearanceMode.Dark, "prussian", save: true);
+        await Edit(AppearanceMode.Light, "cinnabar", save: false);
+        VerifyMain(new ThemePalette("prussian", dark: true));
+        if (screenshot != null) Capture(window, Path.ChangeExtension(screenshot, "prussian.png"));
+        await Edit(original.Appearance, original.theme, save: true);
+    }
+
     static async Task VerifyMachiningWindows(MainWindow window, string? screenshot)
     {
         var row = ModelRules.Validate([ModelRules.DefaultRow()])[0];
@@ -254,18 +332,21 @@ internal static class DesktopSmoke
             previews = pages.Select(p => MachiningDxf.CreatePreview(p, new() { IncludeFrame = false })).ToArray();
         }
         // Capture the actual new embedded workspace, not only the legacy preview dialog.
+        window.SetInlineDrawings(previews);
+        await Settle(window);
+        await VerifyThemeSettings(window, screenshot);
+        DesktopApp.SetAppearance(AppearanceMode.Light);
+        await Settle(window);
         if (screenshot != null)
         {
-            window.SetInlineDrawings(previews);
-            await Settle(window);
             Capture(window, Path.ChangeExtension(screenshot, "workspace-preview.png"));
             DesktopApp.SetAppearance(AppearanceMode.Dark);
             await Settle(window);
             Capture(window, Path.ChangeExtension(screenshot, "workspace-preview-dark.png"));
             DesktopApp.SetAppearance(AppearanceMode.Light);
-            window.SetInlineDrawings(Array.Empty<DrawingPreview>());
-            await Settle(window);
         }
+        window.SetInlineDrawings(Array.Empty<DrawingPreview>());
+        await Settle(window);
         var preview = new DrawingPreviewWindow(window, previews);
         preview.Show();
         await Settle(preview);
@@ -450,7 +531,9 @@ internal static class DesktopSmoke
                 throw new InvalidOperationException("常规设置未正确加载导出选项。");
             foreach(var mode in new[]{AppearanceMode.Light,AppearanceMode.Dark})
             {
-                DesktopApp.SetAppearance(mode);
+                dialog.Tabs.SelectedIndex = 0;
+                await Settle(dialog);
+                All(dialog).OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == "深浅模式").SelectedValue = mode;
                 for(int tab=0;tab<dialog.Tabs.Items.Count;tab++)
                 {
                     dialog.Tabs.SelectedIndex=tab;await Settle(dialog);VerifyContrast(dialog);VerifySelectedTab(dialog,tab);
@@ -474,7 +557,7 @@ internal static class DesktopSmoke
         if(Math.Abs(reopened.Width-testWidth)>1||Math.Abs(reopened.Height-testHeight)>1)
             throw new InvalidOperationException("主窗口未恢复上次尺寸。");
         window.Width=originalWidth;window.Height=originalHeight;await Settle(window);window.SaveSettings();
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-success.txt"),"PASS: six-row data; WPS-style fill series/copy; bulk column editing; checkbox-header select-all; theme contrast; selected-cell outline and fill handle; selected settings-tab background and indicator; themed update prompt; aligned About dialog; embedded left workspace task log; main/settings/about/update prompt and minimum size; responsive machining layout and preview zoom/fullscreen; window size save/restore.");
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-success.txt"),"PASS: six-row data; WPS-style fill series/copy; bulk column editing; checkbox-header select-all; ten theme choices, live preview, save/reopen, cancel, legacy settings, contrast resources; selected-cell outline and fill handle; selected settings-tab background and indicator; themed update prompt; aligned About dialog; embedded left workspace task log; main/settings/about/update prompt and minimum size; responsive machining layout and preview zoom/fullscreen; window size save/restore.");
         window.Close();
     }
 }

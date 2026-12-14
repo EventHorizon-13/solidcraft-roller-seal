@@ -1,6 +1,5 @@
 using System.IO;
 using Microsoft.Win32;
-using System.Windows.Media;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
@@ -13,60 +12,30 @@ public partial class DesktopApp : Application
 {
     // Microsoft documents ThemeMode as the Fluent theme entry point; .NET 10 still marks the API as evaluation.
 #pragma warning disable WPF0001
-    static AppearanceMode selectedAppearance=AppearanceMode.Automatic;
-    internal static void SetAppearance(AppearanceMode mode)
+    static AppearanceMode selectedAppearance;
+    static string selectedTheme = ThemePalette.Default;
+    static ResourceDictionary? palette;
+
+    internal static void SetAppearance(AppearanceMode mode) => SetAppearance(mode, selectedTheme);
+
+    internal static void SetAppearance(AppearanceMode mode, string theme)
     {
-        selectedAppearance=mode;
-        Current.ThemeMode=SystemParameters.HighContrast ? System.Windows.ThemeMode.System : mode switch
+        selectedAppearance = mode;
+        selectedTheme = ThemePalette.Resolve(theme).Id;
+        bool highContrast = SystemParameters.HighContrast;
+        Current.ThemeMode = highContrast ? System.Windows.ThemeMode.System : mode switch
         {
-            AppearanceMode.Dark=>System.Windows.ThemeMode.Dark,
-            AppearanceMode.Light=>System.Windows.ThemeMode.Light,
-            _=>System.Windows.ThemeMode.System
+            AppearanceMode.Dark => System.Windows.ThemeMode.Dark,
+            AppearanceMode.Light => System.Windows.ThemeMode.Light,
+            _ => System.Windows.ThemeMode.System
         };
-        ApplySelectionPalette();
-    }
-
-    static void ApplySelectionPalette()
-    {
-        bool dark=selectedAppearance==AppearanceMode.Dark ||
-            selectedAppearance==AppearanceMode.Automatic && SystemUsesDarkApps();
-        SetBrush("DesktopBackgroundBrush", "#F3F3F3", "#202020", SystemColors.WindowBrush);
-        SetBrush("DesktopSurfaceBrush", "#FFFFFF", "#282828", SystemColors.WindowBrush);
-        SetBrush("DesktopRowAlternateBrush", "#FAFAFA", "#2D2D2D", SystemColors.WindowBrush);
-        SetBrush("DesktopGridCheckMarkBrush", "#FFFFFF", "#10202A", SystemColors.HighlightTextBrush);
-        SetBrush("DesktopHeaderBrush", "#F8F8F8", "#252525", SystemColors.WindowBrush);
-        SetBrush("DesktopTextBrush", "#1B1B1B", "#F5F5F5", SystemColors.WindowTextBrush);
-        SetBrush("DesktopSecondaryBrush", "#505050", "#C4C4C4", SystemColors.WindowTextBrush);
-        SetBrush("DesktopBorderBrush", "#DEDEDE", "#444444", SystemColors.WindowTextBrush);
-        SetBrush("DesktopDrawingBackground", "#FFFFFF", "#181818", SystemColors.WindowBrush);
-        SetBrush("DesktopDrawingInk", "#212733", "#E5E7EB", SystemColors.WindowTextBrush);
-        SetBrush("DesktopDrawingDimensions", "#355579", "#9EC9FF", SystemColors.WindowTextBrush);
-        SetBrush("GridSelectionBackgroundBrush", "#DCECFF", "#234A61", SystemColors.HighlightBrush);
-        SetBrush("GridSelectionForegroundBrush", "#1B1B1B", "#F5F5F5", SystemColors.HighlightTextBrush);
-        SetBrush("GridSelectionBorderBrush", "#005FB8", "#60CDFF", SystemColors.HighlightTextBrush);
-        SetBrush("GridCurrentCellBorderBrush", "#005FB8", "#60CDFF", SystemColors.HighlightBrush);
-        SetBrush("GridCellBorderBrush", "#E9E9E9", "#393939", SystemColors.WindowTextBrush);
-        SetBrush("GridActionBackgroundBrush", "#FEFEFE", "#323232", SystemColors.ControlBrush);
-        SetBrush("GridActionForegroundBrush", "#1B1B1B", "#F5F5F5", SystemColors.ControlTextBrush);
-        SetBrush("TabSelectedBackgroundBrush", "#DCECFF", "#234A61", SystemColors.HighlightBrush);
-        SetBrush("TabUnselectedForegroundBrush", "#505050", "#C4C4C4", SystemColors.WindowTextBrush);
-        SetBrush("TabSelectedBorderBrush", "#005FB8", "#60CDFF", SystemColors.HighlightTextBrush);
-        SetBrush("TabIndicatorBrush", "#005FB8", "#60CDFF", SystemColors.HotTrackBrush);
-        SetBrush("TabHoverBackgroundBrush", "#EAEAEA", "#3D3D3D", SystemColors.ControlBrush);
-
-        SetBrush("WorkspaceCanvasBrush", "#E9EDF1", "#181818", SystemColors.WindowBrush);
-        SetBrush("WorkspaceControlBrush", "#FEFEFE", "#323232", SystemColors.ControlBrush);
-        SetBrush("WorkspaceControlHoverBrush", "#EAEAEA", "#3D3D3D", SystemColors.ControlBrush);
-        SetBrush("WorkspaceControlPressedBrush", "#E0E0E0", "#494949", SystemColors.ControlBrush);
-        SetBrush("WorkspacePrimaryBrush", "#005FB8", "#60CDFF", SystemColors.HighlightBrush);
-        SetBrush("WorkspacePrimaryTextBrush", "#FFFFFF", "#10202A", SystemColors.HighlightTextBrush);
-        SetBrush("WorkspacePrimaryHoverBrush", "#0054A5", "#7AD5FF", SystemColors.HighlightBrush);
-        SetBrush("WorkspacePrimaryPressedBrush", "#00478A", "#51B7E3", SystemColors.HighlightBrush);
-        SetBrush("WorkspaceMutedBrush", "#666666", "#A1A1A1", SystemColors.GrayTextBrush);
-
-        void SetBrush(string key, string light, string night, Brush contrast) =>
-            Current.Resources[key] = SystemParameters.HighContrast ? contrast :
-                new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? night : light));
+        bool dark = mode == AppearanceMode.Dark || mode == AppearanceMode.Automatic && SystemUsesDarkApps();
+        var next = ThemeResources.Create(selectedTheme, dark, highContrast);
+        var dictionaries = Current.Resources.MergedDictionaries;
+        int index = palette == null ? -1 : dictionaries.IndexOf(palette);
+        if (index < 0) dictionaries.Add(next);
+        else dictionaries[index] = next;
+        palette = next;
     }
 
     static bool SystemUsesDarkApps()
@@ -84,7 +53,7 @@ public partial class DesktopApp : Application
     {
         base.OnStartup(e);
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        // System theme changes update WPF automatically; keep custom selection brushes synchronized.
+        // System theme changes update WPF automatically; keep the selected palette synchronized.
         SystemEvents.UserPreferenceChanged+=(_,_)=>Dispatcher.BeginInvoke(new Action(()=>
         {
             SetAppearance(selectedAppearance);
@@ -94,7 +63,7 @@ public partial class DesktopApp : Application
         if(e.Args.Length==3&&e.Args[0]=="--cleanup-update")UpdateInstaller.CleanupStage(e.Args);
         try
         {
-            var settings=DesktopSettings.Load();SetAppearance(settings.Appearance);
+            var settings=DesktopSettings.Load();SetAppearance(settings.Appearance, settings.theme);
             var window=new MainWindow(settings);MainWindow=window;
             DispatcherUnhandledException+=(_,args)=>
             {
@@ -128,6 +97,8 @@ internal sealed class DesktopSettings
     public bool openDxf {get;set;}
     public bool exportPdf {get;set;}
     public string themeMode {get;set;}="Automatic";
+    // Files saved before themes were introduced did not have this key; keep their original Fluent look.
+    public string theme {get;set;} = ThemePalette.Classic;
     public string? outputBase {get;set;}
     public bool topmost {get;set;}
     public string? dxfBase {get;set;}
@@ -140,8 +111,16 @@ internal sealed class DesktopSettings
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SolidCraft","csv-tool","settings.json");
     public static DesktopSettings Load()
     {
-        try{return File.Exists(SettingsPath)?JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(SettingsPath))??new():new();}
-        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException){return new();}
+        try
+        {
+            if (File.Exists(SettingsPath) && JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(SettingsPath)) is { } settings)
+            {
+                settings.theme = ThemePalette.Resolve(settings.theme).Id;
+                return settings;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+        return new() { theme = ThemePalette.Default };
     }
     public void Save()
     {
