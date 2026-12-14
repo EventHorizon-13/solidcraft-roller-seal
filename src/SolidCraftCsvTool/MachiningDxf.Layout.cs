@@ -32,11 +32,22 @@ internal static partial class MachiningDxf
         if (!page.End.Name.Equals("left",StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("第一角投影要求左视图位于主视图右侧，不能使用右视图。");
         Map front=Normalize(page.Front),top=Normalize(page.Top),end=Normalize(page.End);
+        EndGroove? Joint(bool left, (double Width, double Depth)? size)
+        {
+            if (size is not { } joint) return FindGroove(top, left);
+            var bounds = top.Projection.Bounds;
+            double x = left ? bounds.MinX : bounds.MaxX;
+            double margin = (bounds.Height - joint.Width) / 2;
+            return new EndGroove(x, x + (left ? joint.Depth : -joint.Depth),
+                IncludeEnds([bounds.MinY + margin, bounds.MaxY - margin], bounds.MinY, bounds.MaxY), left);
+        }
+        var socket = Joint(true, page.Plan?.Socket);
+        var tongue = Joint(false, page.Plan?.Tongue);
         IReadOnlyList<ArcPath> frontArcs=[];
         var frontScene=writer.Record(() =>
         {
             frontArcs=DrawView(writer,front);
-            DrawFrontAnnotations(writer,front,frontArcs,page.Plan?.UsesExplicitRollerMarks == true);
+            DrawFrontAnnotations(writer,front,frontArcs,page.Plan?.UsesExplicitRollerMarks == true, socket, tongue);
             DrawExplicitRollerDimensions(writer,front,page.Plan);
             DrawMachiningDimensions(writer,front,page.Plan,MachiningFace.Front);
         });
@@ -45,14 +56,7 @@ internal static partial class MachiningDxf
             DrawView(writer,top);
             DrawPlanAnnotations(writer,top,frontArcs.Where(a=>Math.Abs(a.Center.Y-front.Max.Y)<.08||Math.Abs(a.Center.Y-front.Min.Y)<.08).ToArray(),
                 CustomPlanBoreEdges(page.Plan, top, page.Plan?.Step?.FromBack == true),
-                page.Plan?.Step is { } bore ? CustomPlanBoreEdges(page.Plan, top, !bore.FromBack) : null);
-            if (page.Plan is { Step: { } step } plan)
-            {
-                double split = step.FromBack ? top.Max.Y - step.Depth : top.Min.Y + step.Depth;
-                double lane = top.Min.X - 2 * writer.DimensionRow;
-                Vertical(writer, top.Min.X, lane, top.Min.Y, split, writer.FormatDimension(split - top.Min.Y));
-                Vertical(writer, top.Min.X, lane, split, top.Max.Y, writer.FormatDimension(top.Max.Y - split));
-            }
+                page.Plan?.Step is { } bore ? CustomPlanBoreEdges(page.Plan, top, !bore.FromBack) : null, socket, tongue, page.Plan?.Step);
             DrawMachiningDimensions(writer,top,page.Plan,MachiningFace.Top);
         });
         var endScene=writer.Record(()=> {DrawView(writer,end);DrawEndAnnotations(writer,end);DrawMachiningDimensions(writer,end,page.Plan,MachiningFace.Left);});

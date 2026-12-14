@@ -162,6 +162,8 @@ internal sealed class MachiningPlan
     public double[] RollerDiameters { get; }
     public double[] RollerOffsets { get; }
     public RollerStep? Step { get; }
+    public (double Width, double Depth)? Socket { get; set; }
+    public (double Width, double Depth)? Tongue { get; set; }
     public double CountForTemplate => RollerCenters.Length - (LeftHalf ? .5 : 0) - (RightHalf ? .5 : 0);
     public bool DefinesRollerLayout { get; }
     public bool UsesExplicitRollerMarks { get; }

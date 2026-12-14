@@ -96,6 +96,19 @@ public static class Exporter
                 var checks = check.GetProperty("parameters").EnumerateArray().Where(p => p.GetProperty("name").GetString() == "半孔校验").ToArray();
                 if (checks.Length != 1 || !checks[0].TryGetProperty("value", out var value) || !TryNumber(value, out double half) || Math.Abs(half) > 1e-9)
                     throw new IOException($"型号 {row.Name} 的半孔校验未通过。");
+                if (machining != null)
+                {
+                    // Read evaluated template values, including defaults omitted from CSV.
+                    var sizes = new Dictionary<string, double>();
+                    foreach (var parameter in check.GetProperty("parameters").EnumerateArray())
+                        if (parameter.TryGetProperty("value", out var raw) && TryNumber(raw, out double size))
+                            sizes[parameter.GetProperty("name").GetString()!] = size;
+                    (double, double)? Joint(string flag, string width, string depth) =>
+                        sizes.GetValueOrDefault(flag) == 1 && sizes.GetValueOrDefault(width) > 0 && sizes.GetValueOrDefault(depth) > 0
+                            ? (sizes[width], sizes[depth]) : null;
+                    machining.Socket = Joint("母槽开关", "母槽宽", "母槽深");
+                    machining.Tongue = Joint("子头开关", "子头宽", "子头突出");
+                }
                 var info = await client.InspectAsync();
                 if (!info.TryGetProperty("bodies", out var bodies) || bodies.ValueKind != JsonValueKind.Array || bodies.GetArrayLength() == 0)
                     throw new IOException($"型号 {row.Name} 没有有效实体。");

@@ -69,9 +69,9 @@ internal static partial class MachiningDxf
         Horizontal(w,map.Dx+groove.OuterX,map.Dx+groove.InnerX,shoulder,shoulder-inset,w.FormatDimension(Math.Abs(groove.InnerX-groove.OuterX)));
     }
 
-    static void DrawPlanGrooves(Writer w,Map map,IReadOnlyList<ArcPath> frontArcs,double[]? explicitBoreEdges=null,double[]? lowerEdges=null)
+    static void DrawPlanGrooves(Writer w,Map map,IReadOnlyList<ArcPath> frontArcs,double[]? explicitBoreEdges,double[]? lowerEdges,EndGroove? left,EndGroove? right,RollerStep? step)
     {
-        EndGroove? left=FindGroove(map,true),right=FindGroove(map,false);
+
         var b=map.Projection.Bounds;
         // A real 1 mm end fragment may connect the last half-hole tangent to the
         // body end. Ignore only degenerate geometry; dropping this fragment shortens
@@ -129,6 +129,14 @@ internal static partial class MachiningDxf
         }
         DrawLowerDimensions(w,map,reservedRows);
         double heightColumn=left==null?1:2+ChainLanes(w,left.Heights).DefaultIfEmpty(0).Max();
+        if (step != null)
+        {
+            double split = step.FromBack ? map.Max.Y - step.Depth : map.Min.Y + step.Depth;
+            double lane = map.Min.X - heightColumn * w.DimensionRow;
+            Vertical(w, map.Min.X, lane, map.Min.Y, split, w.FormatDimension(split - map.Min.Y));
+            Vertical(w, map.Min.X, lane, split, map.Max.Y, w.FormatDimension(map.Max.Y - split));
+            heightColumn++;
+        }
         Vertical(w,map.Min.X,map.Min.X-w.DimensionRow*heightColumn,map.Min.Y,map.Max.Y,w.FormatDimension(map.Height));
         if(left!=null)DrawGroove(w,map,left);
         if(right!=null)DrawGroove(w,map,right);

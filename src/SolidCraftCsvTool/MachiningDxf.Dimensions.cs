@@ -2,7 +2,7 @@ namespace SolidCraftCsvTool;
 
 internal static partial class MachiningDxf
 {
-    static void DrawFrontAnnotations(Writer w, Map front, IReadOnlyList<ArcPath> arcs, bool explicitRollerMarks = false)
+    static void DrawFrontAnnotations(Writer w, Map front, IReadOnlyList<ArcPath> arcs, bool explicitRollerMarks = false, EndGroove? socket = null, EndGroove? tongue = null)
     {
         // Dimension only supported geometry. Circle tessellation vertices are never
         // treated as step edges, and hidden fragments cannot introduce extra marks.
@@ -26,17 +26,25 @@ internal static partial class MachiningDxf
             DrawHorizontalChain(w, front, IncludeEnds(centers.Concat(shoulders).ToArray(), bounds.MinX, bounds.MaxX), front.Max.Y + w.DimensionRow);
         }
 
-        DrawLowerDimensions(w, front);
+        foreach (var joint in new[] { socket, tongue })
+        {
+            if (joint == null) continue;
+            double depth = Math.Abs(joint.InnerX - joint.OuterX);
+            double outer = joint.Left ? front.Min.X : front.Max.X;
+            Horizontal(w, outer, outer + (joint.Left ? depth : -depth), front.Min.Y,
+                front.Min.Y - w.DimensionRow, w.FormatDimension(depth));
+        }
+        DrawLowerDimensions(w, front, socket == null && tongue == null ? 0 : 1);
         Vertical(w, front.Min.X, front.Min.X - w.DimensionRow, front.Min.Y, front.Max.Y, w.FormatDimension(front.Height));
         if (!explicitRollerMarks) DrawHoleDiameters(w, front, arcs);
 
     }
 
-    static void DrawPlanAnnotations(Writer w,Map top,IReadOnlyList<ArcPath> frontArcs,double[]? boreEdges=null,double[]? lowerEdges=null)
+    static void DrawPlanAnnotations(Writer w,Map top,IReadOnlyList<ArcPath> frontArcs,double[]? boreEdges,double[]? lowerEdges,EndGroove? left,EndGroove? right,RollerStep? step)
     {
         bool previous=w.SuppressPlanTongueDetail;
         w.SuppressPlanTongueDetail=true;
-        try{DrawPlanGrooves(w,top,frontArcs,boreEdges,lowerEdges);}finally{w.SuppressPlanTongueDetail=previous;}
+        try{DrawPlanGrooves(w,top,frontArcs,boreEdges,lowerEdges,left,right,step);}finally{w.SuppressPlanTongueDetail=previous;}
     }
     static void DrawEndAnnotations(Writer w,Map end)=>DrawEndSizeAndBevel(w,end);
 
