@@ -32,15 +32,34 @@ internal static partial class MachiningDxf
         var b=map.Projection.Bounds;double outer=left?b.MinX:b.MaxX;
         // A shoulder may be split at projected intersections, or hidden by
         // a bevel. Join collinear fragments before looking for the two shoulders.
-        var horizontal=StraightEdges(map.Projection,true).Where(e=>Math.Abs(e.A.Y-e.B.Y)<.01)
-            .OrderBy(e=>e.A.Y).ThenBy(e=>Math.Min(e.A.X,e.B.X)).ToArray();
+        var horizontal=StraightEdges(map.Projection,true)
+            .Where(e=>Math.Abs(e.A.Y-e.B.Y)<.01 && Math.Abs(e.A.X-e.B.X)>1e-5)
+            .Select(e=>(Y:(e.A.Y+e.B.Y)/2,Lo:Math.Min(e.A.X,e.B.X),Hi:Math.Max(e.A.X,e.B.X)))
+            .Where(e=>e.Y>b.MinY+.05 && e.Y<b.MaxY-.05)
+            .OrderBy(e=>e.Y).ToArray();
+
         var joined=new List<Line2>();
-        foreach(var edge in horizontal)
+        // Collect the actual level first, then sort that level by X. Sorting
+        // by raw Y then X interleaves the two ends when a DXF export subdivides
+        // a shoulder into sub-millimetre segments with tiny Y round-off.
+        for (int start=0;start<horizontal.Length;)
         {
-            double lo=Math.Min(edge.A.X,edge.B.X),hi=Math.Max(edge.A.X,edge.B.X),y=edge.A.Y;
-            if(joined.Count>0&&Math.Abs(joined[^1].A.Y-y)<.02&&lo<=joined[^1].B.X+.02)
-            {var previous=joined[^1];joined[^1]=new(previous.A,new(Math.Max(previous.B.X,hi),previous.B.Y),"VISIBLE");}
-            else joined.Add(new(new(lo,y),new(hi,y),"VISIBLE"));
+            double y=horizontal[start].Y;
+            int end=start+1;
+            while(end<horizontal.Length && horizontal[end].Y-y<.02) end++;
+            var runs=horizontal[start..end].OrderBy(e=>e.Lo);
+            double lo=double.NaN,hi=double.NaN;
+            foreach (var edge in runs)
+            {
+                if (edge.Lo<=hi+.02) hi=Math.Max(hi,edge.Hi);
+                else
+                {
+                    if (double.IsFinite(lo)) joined.Add(new(new(lo,y),new(hi,y),"VISIBLE"));
+                    lo=edge.Lo;hi=edge.Hi;
+                }
+            }
+            if (double.IsFinite(lo)) joined.Add(new(new(lo,y),new(hi,y),"VISIBLE"));
+            start=end;
         }
         var steps=joined.Where(e=>e.A.Y>b.MinY+.05&&e.A.Y<b.MaxY-.05&&
             Math.Abs(e.A.X-e.B.X)>.2&&Math.Abs(e.A.X-e.B.X)<=Math.Min(b.Width*.18,b.Height*.5)&&
@@ -51,6 +70,21 @@ internal static partial class MachiningDxf
         if(pair==null)return null;
         double depth=pair.Average(e=>Math.Abs(e.A.X-e.B.X));
         return new(outer,outer+(left?depth:-depth),IncludeEnds(pair.Select(e=>e.A.Y).ToArray(),b.MinY,b.MaxY),left);
+    }
+    static bool HasProjectedTongue(Map map,EndGroove? groove)
+    {
+        if (groove is not {Left:false, Heights.Length:4}) return false;
+        var (min,lo,hi,max)=(groove.Heights[0],groove.Heights[1],groove.Heights[2],groove.Heights[3]);
+        var edges=StraightEdges(map.Projection).Where(e=>Math.Abs(e.A.X-e.B.X)<.02).ToArray();
+        bool Crosses(double x,double y) => edges.Any(e =>
+            Math.Abs((e.A.X+e.B.X)/2-x)<.02 && y>=Math.Min(e.A.Y,e.B.Y)-.02 &&
+            y<=Math.Max(e.A.Y,e.B.Y)+.02);
+        double lower=(min+lo)/2, upper=(hi+max)/2;
+        // The end tip is present only inside the two shoulders. Use the
+        // inset shoulder root on both flanks as independent confirmation.
+        return Crosses(groove.OuterX,(lo+hi)/2) &&
+            !Crosses(groove.OuterX,lower) && !Crosses(groove.OuterX,upper) &&
+            Crosses(groove.InnerX,lower) && Crosses(groove.InnerX,upper);
     }
     static void DrawGroove(Writer w,Map map,EndGroove groove)
     {

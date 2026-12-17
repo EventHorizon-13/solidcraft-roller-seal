@@ -16,7 +16,9 @@ internal sealed record ObliqueProjection(double Dx, double Dy);
 internal sealed record StepFeatureSet(IReadOnlyList<DetectedArc> Arcs, double? Pitch, double? Diameter,
     IReadOnlyList<double> FrontBreaks, IReadOnlyList<double> FrontBreakY, IReadOnlyList<double> PlanBreakX, IReadOnlyList<double> PlanBreakY,
     IReadOnlyList<ObliqueProjection> PlanSlants, string Note);
-internal sealed record StepDrawingPage(string Name, Projection2 Front, Projection2 Top, Projection2 End, StepFeatureSet Features, CustomMachining? Machining = null, MachiningPlan? Plan = null);
+internal sealed record DrawingJointSettings((double Width, double Depth)? Socket, (double Width, double Depth)? Tongue);
+internal sealed record StepDrawingPage(string Name, Projection2 Front, Projection2 Top, Projection2 End, StepFeatureSet Features,
+    CustomMachining? Machining = null, MachiningPlan? Plan = null, DrawingJointSettings? Joints = null);
 
 public static class StepDrawingExporter
 {
@@ -112,7 +114,8 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
     }
 
     internal static async Task<StepDrawingPage> CaptureCurrentAsync(ControlClient client, string work, int index,
-        string name, IProgress<ExportProgress> progress, CancellationToken cancellation, CustomMachining? machining = null, MachiningPlan? plan = null)
+        string name, IProgress<ExportProgress> progress, CancellationToken cancellation, CustomMachining? machining = null,
+        MachiningPlan? plan = null, DrawingJointSettings? joints = null)
     {
         Directory.CreateDirectory(work);
         progress.Report(new($"正在从当前模型提取三视图 {index + 1}：{name}", index));
@@ -121,7 +124,7 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
             Projection2 front = await ExportProjection(client, work, $"{index:D4}-front.dxf", "front", cancellation);
             Projection2 top = await ExportProjection(client, work, $"{index:D4}-top.dxf", "top", cancellation);
             Projection2 end = await ExportProjection(client, work, $"{index:D4}-left.dxf", "left", cancellation);
-            return new(name, front, top, end, DxfFeatureDetector.Analyze(front, top), machining, plan);
+            return new(name, front, top, end, DxfFeatureDetector.Analyze(front, top), machining, plan, joints);
         }
         finally
         {
@@ -145,6 +148,7 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
         string outputName = drawingOptions.ResolvedFileName;
         string outputPath = Path.Combine(destination, outputName);
         string pdfOutputPath = Path.Combine(destination, Path.ChangeExtension(outputName, ".pdf"));
+        string? stagedPdfFolder = null;
         string? stagedPdf = null;
         try
         {
@@ -159,13 +163,18 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
             {
                 cancellation.ThrowIfCancellationRequested();
                 string[] pdfPages = new string[pages.Count];
+                // Keep these separate even if the user chose "pdf-page-0001.dxf".
+                string pdfWork = Directory.CreateDirectory(Path.Combine(work, "pdf-pages")).FullName;
                 for (int i = 0; i < pages.Count; i++)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    pdfPages[i] = Path.Combine(work, $"pdf-page-{i + 1:D4}.dxf");
-                    MachiningDxf.Write(pdfPages[i], pages[i], drawingOptions);
+                    pdfPages[i] = Path.Combine(pdfWork, $"pdf-page-{i + 1:D4}.dxf");
+                    MachiningDxf.WritePdfPage(pdfPages[i], pages[i], drawingOptions, outputName, i + 1, pages.Count);
                 }
-                stagedPdf = Path.Combine(destination, $".{Path.GetFileNameWithoutExtension(outputName)}-{Guid.NewGuid():N}.tmp.pdf");
+                // The renderer copies the basename to the PDF title. Stage on
+                // the destination volume without appending a GUID to the name.
+                stagedPdfFolder = Directory.CreateDirectory(Path.Combine(destination, $".pdf-{Guid.NewGuid():N}")).FullName;
+                stagedPdf = Path.Combine(stagedPdfFolder, Path.GetFileName(pdfOutputPath));
                 progress.Report(new($"正在用外置 SHX 字体渲染 {pages.Count} 页 A4 PDF…", pages.Count - 1));
                 await PdfExportService.ExportAsync(pdfPages, stagedPdf, drawingOptions.FontDirectory, work, progress, cancellation);
             }
@@ -183,6 +192,10 @@ public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outpu
             if (stagedPdf != null && File.Exists(stagedPdf))
             {
                 try { File.Delete(stagedPdf); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+            if (stagedPdfFolder != null)
+            {
+                try { Directory.Delete(stagedPdfFolder); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
         }
     }
@@ -539,6 +552,7 @@ internal abstract record PreviewMark(string Layer);
 internal sealed record PreviewPath(IReadOnlyList<Point2> Points, bool Closed, string Layer) : PreviewMark(Layer);
 internal sealed record PreviewArc(Point2 Center, double Radius, double Start, double End, string Layer) : PreviewMark(Layer);
 internal sealed record PreviewLabel(string Text, Point2 Position, double Height, double Rotation, string Layer) : PreviewMark(Layer);
+internal sealed record PreviewFooter(string Text, Point2 Position, double Height, double WidthFactor) : PreviewMark("FOOTER");
 internal sealed record DrawingPreview(string Name, Box2 Bounds, IReadOnlyList<PreviewMark> Marks);
 
 internal static partial class MachiningDxf
@@ -578,7 +592,7 @@ internal static partial class MachiningDxf
             titleStyle=new netDxf.Tables.TextStyle("SC_TITLE","gbenor.shx"){BigFont="gbcbig.shx"};
             document.DrawingVariables.InsUnits=netDxf.Units.DrawingUnits.Millimeters;
             var hiddenType=new netDxf.Tables.Linetype("SC_HIDDEN",new netDxf.Tables.LinetypeSegment[]{new netDxf.Tables.LinetypeSimpleSegment(6),new netDxf.Tables.LinetypeSimpleSegment(-3)});
-            foreach(var(name,color)in new[]{("VISIBLE",(short)7),("HIDDEN",(short)7),("DIM",(short)4),("TEXT",(short)3),("TITLE",(short)7),("FRAME",(short)7)})
+            foreach(var(name,color)in new[]{("VISIBLE",(short)7),("HIDDEN",(short)7),("DIM",(short)4),("TEXT",(short)3),("TITLE",(short)7),("FRAME",(short)7),("FOOTER",(short)7)})
             {
                 var layer=new netDxf.Tables.Layer(name){Color=new netDxf.AciColor(color)};
                 if(name=="HIDDEN")layer.Linetype=hiddenType;
@@ -758,8 +772,33 @@ internal static partial class MachiningDxf
                 }
             }
         }
+        public void DrawFooter(double sheetY, double width, double height, string fileName, int number, int count)
+        {
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            string text = count == 1 ? stem : $"{stem}  第{number}页 共{count}页";
+            // RefracDraft's A4 baseline is (9,19) mm. Imported frames start
+            // at the inner border, 6 mm in from the paper edge. The left
+            // copyright strip ends about 10 mm above that border.
+            bool custom = Resources.Frame != null;
+            double unit = custom ? Math.Min(width / 285, height / 198) : Math.Min(width / 297, height / 210);
+            double size = 2.4 * unit;
+            // The built-in frame has a centered part title instead of a
+            // right-hand table. Leave the whole center clear on that sheet.
+            double limit = Math.Min(154 * unit, width * (custom ? .54 : .40));
+            double widthFactor = Math.Min(1, limit / (text.Length * size * 1.39));
+            var point = new Point2((custom ? 3 : 9) * unit, sheetY + (custom ? 13 : 19) * unit);
+            if (preview != null)
+            {
+                preview.Add(new PreviewFooter(text, point, size, widthFactor));
+                return;
+            }
+            Add(new netDxf.Entities.Text(text, new netDxf.Vector3(point.X, point.Y, 0), size, titleStyle)
+                { Alignment = netDxf.Entities.TextAlignment.BaselineLeft, WidthFactor = widthFactor }, "FOOTER");
+        }
+
         public void DrawFrame(double sheetY,double factor,double width,double height,string name,int sequence)
         {
+            if (preview != null) return; // The desktop preview omits the CAD template.
             SetOffset(0,sheetY);
             if(Resources.Frame is FrameSource frame)
             {
@@ -821,16 +860,28 @@ internal static partial class MachiningDxf
     {
         if(pages.Count==0)throw new InvalidDataException("没有可写入汇总图的 STEP 加工图。");
         using var writer=new Writer(path,options??new DrawingOptions());
-        Header(writer);RenderSheets(writer,pages);
+        Header(writer);
+        double? previousBottom = null;
+        for (int i = 0; i < pages.Count; i++)
+            previousBottom = RenderSheet(writer, pages[i], path, i + 1, pages.Count, previousBottom).MinY;
     }
 
-    internal static DrawingPreview CreatePreview(StepDrawingPage page, DrawingOptions options)
+    // A PDF page is a standalone DXF for the renderer, but its sheet number
+    // and file label always belong to the complete output document.
+    internal static void WritePdfPage(string path, StepDrawingPage page, DrawingOptions options,
+        string outputName, int number, int count)
+    {
+        using var writer = new Writer(path, options);
+        Header(writer);
+        RenderSheet(writer, page, outputName, number, count);
+    }
+
+    internal static DrawingPreview CreatePreview(StepDrawingPage page, DrawingOptions options, int number = 1, int count = 1)
     {
         var marks = new List<PreviewMark>();
         using var writer = new Writer("", options, marks);
-        Scene scene = PlanPage(writer, page).Arrange(writer,out _);
-        scene.Render(0, 0);
-        return new(page.Name, scene.Bounds, marks);
+        var bounds = RenderSheet(writer, page, options.ResolvedFileName, number, count);
+        return new(page.Name, bounds, marks);
     }
 
     static void Header(Writer w) => w.Initialize();

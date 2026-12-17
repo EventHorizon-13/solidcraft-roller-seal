@@ -40,6 +40,35 @@ internal static class TemplateChecks
         Check(saved.Entities.Polylines2D.Where(p=>p.Layer.Name=="HIDDEN").All(p=>Math.Abs(p.LinetypeScale-2)<1e-8&&p.LinetypeGeneration),"Hidden line scale and continuity must survive saving");
         var frameInserts=saved.Entities.Inserts.Where(i=>i.Block.Name=="SYNTHETIC_FRAME").ToArray();
         Check(saved.Entities.Inserts.SelectMany(i=>i.Attributes).All(a=>frameInserts.Any(f=>a.Position.X>=f.Position.X&&a.Position.X<=f.Position.X+1000*f.Scale.X&&a.Position.Y>=f.Position.Y&&a.Position.Y<=f.Position.Y+700*f.Scale.Y)),"Title attributes must move and scale with their sheet frame");
+        var footers = saved.Entities.Texts.Where(t=>t.Layer.Name=="FOOTER").OrderByDescending(t=>t.Position.Y).ToArray();
+        Check(footers.Length==2 && footers.Select((text,i)=> (text,i)).All(pair =>
+        {
+            var frame = frameInserts.OrderByDescending(f=>f.Position.Y).ElementAt(pair.i);
+            double scale = frame.Scale.X;
+            return pair.text.Value==$"template-sample  第{pair.i+1}页 共2页" &&
+                pair.text.Alignment==TextAlignment.BaselineLeft && pair.text.Style.Name=="SC_TITLE" &&
+                Math.Abs((pair.text.Position.X-frame.Position.X)/scale - 3*1000.0/285)<.01 &&
+                Math.Abs((pair.text.Position.Y-frame.Position.Y)/scale - 13*1000.0/285)<.01;
+        }), "Each A4 footer must stay above the copyright strip and track its own frame");
+        var pdfOptions = options with { OutputFileName = "辊密封.修订2.DXF" };
+        string staged = Path.Combine(directory, "pdf-page-0002.dxf");
+        MachiningDxf.WritePdfPage(staged, page, pdfOptions, pdfOptions.ResolvedFileName, 2, 3);
+        var pdfSheet = DxfDocument.Load(staged);
+        var pdfText = pdfSheet.Entities.Texts.Single(t=>t.Layer.Name=="FOOTER");
+        var preview = MachiningDxf.CreatePreview(page, pdfOptions, 2, 3).Marks.OfType<PreviewFooter>().Single();
+        Check(pdfText.Value=="辊密封.修订2  第2页 共3页" && preview.Text==pdfText.Value &&
+            Math.Abs(pdfText.Position.X-preview.Position.X)<.01 && Math.Abs(pdfText.Position.Y-preview.Position.Y)<.01 &&
+            Math.Abs(pdfText.Height-preview.Height)<.01, "Preview and temporary PDF sheets need the same real filename, page and position");
+        Check(pdfSheet.Entities.Inserts.SelectMany(i=>i.Attributes).Any(a=>Convert.ToString(a.Value)=="辊密封2"),
+            "Standalone PDF pages must not reset the automatic part sequence to 1");
+        var single = MachiningDxf.CreatePreview(page,pdfOptions).Marks.OfType<PreviewFooter>().Single();
+        Check(single.Text=="辊密封.修订2", "Single sheets must not add a redundant 1/1");
+        string longName = new string('图', 100);
+        MachiningDxf.WritePdfPage(staged, page, options, longName+".dxf", 3, 3);
+        var longText = DxfDocument.Load(staged).Entities.Texts.Single(t=>t.Layer.Name=="FOOTER");
+        Check(longText.Value==longName+"  第3页 共3页" && longText.WidthFactor<1 &&
+            longText.Position.X + longText.Value.Length*longText.Height*1.39*longText.WidthFactor < 700*frameInserts[0].Scale.X,
+            "A long filename must fit to the left of the title block without truncation");
         var configured=options with{TitleBlockAttributes=new(){["material"]="陶瓷纤维",["DESIGNER"]="设计甲",["DATE"]="",["项目"]="辊密封项目"}};
         string json=System.Text.Json.JsonSerializer.Serialize(configured);
         configured=System.Text.Json.JsonSerializer.Deserialize<DrawingOptions>(json)??throw new Exception("Settings round trip failed");

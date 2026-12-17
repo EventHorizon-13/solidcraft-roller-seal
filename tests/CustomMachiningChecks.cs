@@ -6,6 +6,7 @@ internal static class CustomMachiningChecks
     {
         var standard = ModelRules.Validate([ModelRules.DefaultRow()])[0];
         var defaults = new MachiningPlan(standard);
+        CutGuideChecks.Run(defaults);
         foreach (bool back in new[] { false, true })
         {
             var step = new RollerStep(100, 160, back);
