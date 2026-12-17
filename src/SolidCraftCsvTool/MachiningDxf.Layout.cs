@@ -19,7 +19,10 @@ internal static partial class MachiningDxf
         var all=boxes.ToArray();
         return new(all.Min(b=>b.MinX),all.Min(b=>b.MinY),all.Max(b=>b.MaxX),all.Max(b=>b.MaxY));
     }
-    static double TextWidth(string value,double height) => Math.Max(height*.7,value.Sum(c=>c>127 ? 1.1 : .72)*height);
+    static double TextWidth(string value,double height) => Math.Max(height*.7,value.Sum(c => c switch
+    {
+        '.' or ',' or ' ' => .35, '(' or ')' => .45, 'Ø' => .85, > (char)127 => 1.1, _ => .72
+    }) * height);
     static Box2 TextBounds(string value,Point2 at,double height,double rotation)
     {
         double width=TextWidth(value,height);
@@ -27,7 +30,9 @@ internal static partial class MachiningDxf
             new(at.X-width/2,at.Y-height*.6,at.X+width/2,at.Y+height*.6);
     }
     static Map Normalize(Projection2 p) => new(p,-p.Bounds.MinX,-p.Bounds.MinY);
-    static Scene PlanPage(Writer writer,StepDrawingPage page,int? sequence)
+    // Plan each view separately: dimension positions and text extents are part
+    // of the view, not an afterthought when placing the three projections.
+    static PageViews PlanPage(Writer writer, StepDrawingPage page)
     {
         if (!page.End.Name.Equals("left",StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("第一角投影要求左视图位于主视图右侧，不能使用右视图。");
@@ -44,49 +49,26 @@ internal static partial class MachiningDxf
         var socket = Joint(true, page.Plan?.Socket);
         var tongue = Joint(false, page.Plan?.Tongue);
         IReadOnlyList<ArcPath> frontArcs=[];
-        var frontScene=writer.Record(() =>
+        Scene View(Map map, MachiningFace face, Action<IReadOnlyList<ArcPath>> annotate) => writer.Record(() =>
         {
-            frontArcs=DrawView(writer,front);
+            var arcs = DrawView(writer, map);
+            writer.Placement = new ViewPlacement(writer, map);
+            annotate(arcs);
+            DrawMachiningDimensions(writer, map, page.Plan, face);
+            writer.Placement.Render();
+        });
+        var frontScene = View(front, MachiningFace.Front, arcs =>
+        {
+            frontArcs = arcs;
             DrawFrontAnnotations(writer,front,frontArcs,page.Plan?.UsesExplicitRollerMarks == true, socket, tongue);
             DrawExplicitRollerDimensions(writer,front,page.Plan);
-            DrawMachiningDimensions(writer,front,page.Plan,MachiningFace.Front);
         });
-        var planScene=writer.Record(() =>
-        {
-            DrawView(writer,top);
+        var planScene = View(top, MachiningFace.Top, _ =>
             DrawPlanAnnotations(writer,top,frontArcs.Where(a=>Math.Abs(a.Center.Y-front.Max.Y)<.08||Math.Abs(a.Center.Y-front.Min.Y)<.08).ToArray(),
                 CustomPlanBoreEdges(page.Plan, top, page.Plan?.Step?.FromBack == true),
-                page.Plan?.Step is { } bore ? CustomPlanBoreEdges(page.Plan, top, !bore.FromBack) : null, socket, tongue, page.Plan?.Step);
-            DrawMachiningDimensions(writer,top,page.Plan,MachiningFace.Top);
-        });
-        var endScene=writer.Record(()=> {DrawView(writer,end);DrawEndAnnotations(writer,end);DrawMachiningDimensions(writer,end,page.Plan,MachiningFace.Left);});
-        double sideX=frontScene.Bounds.MaxX+writer.Options.ViewGap-endScene.Bounds.MinX;
-        double planY=frontScene.Bounds.MinY-writer.Options.ViewGap-planScene.Bounds.MaxY;
-        var result=new Scene();result.Include(frontScene);result.Include(planScene,0,planY);result.Include(endScene,sideX,0);
-        if (page.Machining is { } machining)
-        {
-            double y = result.Bounds.MinY - writer.DimensionRow;
-            var notes = writer.Record(() =>
-            {
-                if (page.Plan is { Step: { } step } plan)
-                {
-                    string small = plan.RollerDiameters.Distinct().Count() == 1
-                        ? $"直径{plan.RollerDiameters[0]:0.###}" : "小径见主视图";
-                    string label = $"全部辊孔同心变径：{step.Side} 直径{step.Diameter:0.###} 深 {step.Depth:0.###}，另一侧 {small} 长 {plan.Width - step.Depth:0.###}";
-                    double height = writer.DimensionTextHeight;
-                    writer.Text(label, new(TextWidth(label, height) / 2, y), height, "TITLE");
-                    y -= height * 1.55;
-                }
-                foreach (string note in machining.DrawingNotes())
-                {
-                    double textHeight = writer.DimensionTextHeight;
-                    writer.Text(note, new(TextWidth(note, textHeight)/2, y), textHeight);
-                    y -= textHeight * 1.55;
-                }
-            });
-            result.Include(notes);
-        }
-        return result;
+                page.Plan?.Step is { } bore ? CustomPlanBoreEdges(page.Plan, top, !bore.FromBack) : null, socket, tongue, page.Plan?.Step));
+        var endScene = View(end, MachiningFace.Left, _ => DrawEndAnnotations(writer,end));
+        return new(frontScene, planScene, endScene);
     }
 
     static void DrawExplicitRollerDimensions(Writer w, Map view, MachiningPlan? plan)
@@ -119,13 +101,13 @@ internal static partial class MachiningDxf
             var center = centers.OrderByDescending(c => c.X - radius >= view.Min.X - .05 &&
                 c.X + radius <= view.Max.X + .05).ThenByDescending(c => c.X != centers[first].X).First();
             double side = center.X + radius > view.Max.X + .05 ? -1 : 1;
-            w.DiameterDimension(center, radius, new Point2(center.X + side * radius * .4, center.Y - radius * .65));
+            w.Placement.Diameter(center, radius, new Point2(center.X + side * radius * .4, center.Y - radius * .65));
         }
         foreach(int i in indices)
         {
             var center=centers[i]; double radius=plan.RollerDiameters[i]/2;
             var label=new Point2(center.X+radius*.4,center.Y-radius*.3);
-            w.DiameterDimension(center,radius,label);
+            w.Placement.Diameter(center,radius,label);
         }
         for(int i=0;i<centers.Length;i++)
         {
@@ -163,29 +145,57 @@ internal static partial class MachiningDxf
             double x=drills.First(p=>p.Y==ys[i]).X+datum.X;
             Vertical(writer,x,view.Min.X-writer.DimensionRow*2,y1,y2,writer.FormatDimension(ys[i]-ys[i-1]));
         }
-        DrawLocalHoleDimensions(writer,view,marks.Select(m => (m.Hole,m.Point)).ToArray(),Project);
-        // Exact profile parameters, after mirror/rotation, not inferred from tessellated edges.
-        int lane=0;
-        foreach (var (cut, _) in plan.Cuts.Where(c=>c.Cut.Face==face))
+        writer.Placement.Callouts.Add(() => DrawLocalHoleDimensions(writer,view,marks.Select(m => (m.Hole,m.Point)).ToArray(),Project));
+        // Exact profile parameters, after mirror/rotation. Project both real
+        // endpoints of a sloping edge; supplemental dimensions are reference
+        // dimensions, not an extra constraint on the manufacturing tolerances.
+        double row = writer.DimensionRow;
+        foreach (var (cut, polygon) in plan.Cuts.Where(c => c.Cut.Face == face))
         {
-            foreach (var (_, a, b) in MachiningPlan.CutDimensions(width,height,cut.Profile))
+            foreach (var (_, a, b) in MachiningPlan.CutDimensions(width, height, cut.Profile))
             {
-                var p=Project(a);var q=Project(b);
-                double distance=Math.Abs(p.X-q.X)+Math.Abs(p.Y-q.Y);
-                if (distance<.05) continue;
-                double gap=writer.DimensionRow*(.65+lane*.45);
-                if (Math.Abs(p.Y-q.Y)<.05)
-                {
-                    double dimY=p.Y>datum.Y+height/2?p.Y+gap:p.Y-gap;
-                    Horizontal(writer,p.X,q.X,p.Y,dimY,writer.FormatDimension(distance));
-                }
+                var p = Project(a); var q = Project(b);
+                if (Math.Abs(p.Y - q.Y) < .05)
+                    Horizontal(writer, p.X, q.X, p.Y, p.Y > datum.Y + height/2 ? view.Max.Y + row : view.Min.Y - row,
+                        writer.FormatDimension(Math.Abs(p.X - q.X)));
                 else
-                {
-                    double dimX=p.X>datum.X+width/2?p.X+gap:p.X-gap;
-                    Vertical(writer,p.X,dimX,p.Y,q.Y,writer.FormatDimension(distance));
-                }
+                    Vertical(writer, p.X, p.X > datum.X + width/2 ? view.Max.X + row : view.Min.X - row,
+                        p.Y, q.Y, writer.FormatDimension(Math.Abs(p.Y - q.Y)));
             }
-            lane++;
+            if (cut.Profile.Kind == CutKind.SlopedStep)
+            {
+                var p = Project(polygon[0]); var q = Project(polygon[^1]);
+                var corner = Project(polygon[1]);
+                Horizontal(writer,p.X,q.X,p.Y,corner.Y > datum.Y+height/2 ? view.Max.Y+row : view.Min.Y-row,
+                    writer.FormatDimension(Math.Abs(p.X-q.X)),q.Y,reference:true);
+                Vertical(writer,p.X,corner.X > datum.X+width/2 ? view.Max.X+row : view.Min.X-row,
+                    p.Y,q.Y,writer.FormatDimension(Math.Abs(p.Y-q.Y)),q.X,reference:true);
+            }
+        }
+
+        // A blind cut is located by its start surface and the depth dimension
+        // in an orthogonal view. No parameter dump or detached machining note.
+        foreach (var (cut, polygon) in plan.Cuts)
+        {
+            if (cut.Profile.Depth is not double depth) continue;
+            bool opposite = cut.Profile.FromOpposite;
+            double u = polygon.Average(p => p.X);
+            if (face == MachiningFace.Top && cut.Face == MachiningFace.Front)
+            {
+                double start = opposite ? plan.Width : 0;
+                Vertical(writer,datum.X+u,view.Min.X-row,datum.Y+start,datum.Y+start+(opposite?-depth:depth),writer.FormatDimension(depth));
+            }
+            if (face == MachiningFace.Front && cut.Face == MachiningFace.Top)
+            {
+                double start = opposite ? 0 : plan.Height;
+                Vertical(writer,datum.X+u,view.Max.X+row,datum.Y+start,datum.Y+start+(opposite?depth:-depth),writer.FormatDimension(depth));
+            }
+            if (face == MachiningFace.Front && cut.Face == MachiningFace.Left)
+            {
+                double start = opposite ? plan.Length : 0;
+                Horizontal(writer,datum.X+start,datum.X+start+(opposite?-depth:depth),datum.Y+polygon.Average(p=>p.Y),
+                    view.Min.Y-row,writer.FormatDimension(depth));
+            }
         }
     }
 
@@ -202,7 +212,7 @@ internal static partial class MachiningDxf
         IReadOnlyList<(HoleArray Hole,DrillPoint Point)> marks,Func<Point2,Point2> project)
     {
         double h=w.DimensionTextHeight;
-        var occupied=new List<Box2>();
+        var occupied=w.Placement.Labels;
         var features=marks.Select(m =>
         {
             var c=project(m.Point.Center);
@@ -246,7 +256,7 @@ internal static partial class MachiningDxf
                         var elbow=new Point2(c.X+side*dx,c.Y+dy);
                         var center=new Point2(elbow.X+side*(width/2+h*.5),elbow.Y);
                         var box=new Box2(center.X-width/2,center.Y-blockHeight/2,center.X+width/2,center.Y+blockHeight/2);
-                        if(features.Any(f=>Overlaps(box,f))||occupied.Any(f=>Overlaps(box,f)))continue;
+                        if(features.Any(f=>Overlaps(box,f))||!w.Placement.Clear(box))continue;
                         double outside=Math.Max(0,view.Min.X-box.MinX)+Math.Max(0,box.MaxX-view.Max.X)+
                             Math.Max(0,view.Min.Y-box.MinY)+Math.Max(0,box.MaxY-view.Max.Y);
                         candidates.Add((tip,elbow,center,box,dx+Math.Abs(dy)+outside*2));
@@ -304,25 +314,56 @@ internal static partial class MachiningDxf
         return "辊密封"+id;
     }
 
+    sealed record PageViews(Scene Front, Scene Top, Scene End)
+    {
+        public Scene Arrange(Writer writer, out double factor)
+        {
+            var frame = writer.Resources.Frame;
+            double width = frame?.Boundary.Width ?? 1190, height = frame?.Boundary.Height ?? 849;
+            // The built-in border is inset 20 mm, with its title line at 135.
+            double inset = frame == null ? 20 : 0;
+            double bottom = frame == null ? 135 : frame.TitleTop - frame.Boundary.MinY;
+            double usableX = width - 2 * inset, usableY = height - inset - bottom;
+            double margin = writer.Options.FrameMargin, gap = writer.Options.ViewGap;
+            if (usableX <= 2 * margin || usableY <= 2 * margin)
+                throw new InvalidDataException("图框内容区不足，请减小图框边距。");
+
+            // Keep the two shared projection axes fixed. Use both views when
+            // measuring a row/column so a long leader cannot enter another view.
+            Box2 f = Front.Bounds, t = Top.Bounds, e = End.Bounds;
+            double columnRight = Math.Max(f.MaxX,t.MaxX), rowBottom = Math.Min(f.MinY,e.MinY);
+            double occupiedX = columnRight - Math.Min(f.MinX,t.MinX) + e.Width;
+            double occupiedY = Math.Max(f.MaxY,e.MaxY) - rowBottom + t.Height;
+            factor = Math.Max(1,Math.Max((occupiedX+gap)/(usableX-2*margin),(occupiedY+gap)/(usableY-2*margin)));
+
+            // Equalize the two margins and the inter-view space on each axis,
+            // subject to the user's minimum clearances. Do not scale geometry.
+            double Gap(double free, double minMargin) => Math.Max(gap,Math.Min(free/3,free-2*minMargin));
+            double dx = Gap(usableX*factor-occupiedX,margin*factor);
+            double dy = Gap(usableY*factor-occupiedY,margin*factor);
+            var scene = new Scene();
+            scene.Include(Front);
+            scene.Include(Top,0,rowBottom-dy-t.MaxY);
+            scene.Include(End,columnRight+dx-e.MinX,0);
+            return scene;
+        }
+    }
+
     static void RenderSheets(Writer writer,IReadOnlyList<StepDrawingPage> pages)
     {
-        var scenes=pages.Select((p,i)=>PlanPage(writer,p,i+1)).ToArray();
-        double margin=writer.Options.FrameMargin;
-        var frame=writer.Resources.Frame;
-        double baseWidth=frame?.Boundary.Width ?? 1190,baseHeight=frame?.Boundary.Height ?? 849;
-        double bottom=(frame==null ? 155 : frame.TitleTop-frame.Boundary.MinY)+margin;
-        double availableWidth=baseWidth-2*margin,availableHeight=baseHeight-bottom-margin;
-        if(availableWidth<=0 || availableHeight<=0)throw new InvalidDataException("图框内容区不足，请减小图框边距。");
-        double factor=Math.Max(1,scenes.Max(s=>Math.Max(s.Bounds.Width/availableWidth,s.Bounds.Height/availableHeight)));
-        double sheetWidth=baseWidth*factor,sheetHeight=baseHeight*factor;
-        for(int i=0;i<scenes.Length;i++)
+        var frame = writer.Resources.Frame;
+        double width = frame?.Boundary.Width ?? 1190, height = frame?.Boundary.Height ?? 849;
+        double bottom = frame == null ? 135 : frame.TitleTop-frame.Boundary.MinY;
+        double inset = frame == null ? 20 : 0;
+        double sheetY = 0;
+        for (int i=0;i<pages.Count;i++)
         {
-            double sheetY=-i*(sheetHeight+writer.Options.SheetGap);
-            if(writer.Options.IncludeFrame)writer.DrawFrame(sheetY,factor,sheetWidth,sheetHeight,DrawingName(pages[i].Name,i+1),i+1);
-            Scene scene=scenes[i];Box2 b=scene.Bounds;
-            double x=margin*factor+(availableWidth*factor-b.Width)/2-b.MinX;
-            double y=sheetY+bottom*factor+(availableHeight*factor-b.Height)/2-b.MinY;
-            scene.Render(x,y);
+            var scene = PlanPage(writer,pages[i]).Arrange(writer,out double factor);
+            double sheetWidth = width*factor, sheetHeight = height*factor;
+            if(i>0) sheetY -= sheetHeight+writer.Options.SheetGap;
+            if(writer.Options.IncludeFrame) writer.DrawFrame(sheetY,factor,sheetWidth,sheetHeight,DrawingName(pages[i].Name,i+1),i+1);
+            var b = scene.Bounds;
+            scene.Render((sheetWidth-b.Width)/2-b.MinX, sheetY+((height-inset+bottom)*factor-b.Height)/2-b.MinY);
         }
     }
 

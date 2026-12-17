@@ -33,7 +33,11 @@ internal static class PlanAnnotationChecks
             if(!horizontal.Any(d=>Near(Width(d),expected)&&Near(N(d,23),N(first,23))))
                 throw new Exception("Missing arc-based plan chain segment: "+expected);
         if(horizontal.Any(d=>Near(Width(d),13.89)))throw new Exception("Projection fragments must not create the first bore dimension.");
-        var depth=horizontal.Where(d=>Near(Width(d),9)).ToArray();
+        // Since 2.6.12 the front view also carries two 9 mm depths.
+        // Check the plan shoulders independently of the front pair.
+        var allDepths=horizontal.Where(d=>Near(Width(d),9)).ToArray();
+        if (allDepths.Length!=4) throw new Exception("Front and plan each need both joint depths.");
+        var depth=allDepths.Where(d=>N(d,23)<N(first,23)).ToArray();
         if(depth.Length!=2)throw new Exception("Both joint depths must remain independently dimensioned.");
         foreach(var d in depth)
             if(!Near(N(d,23),N(first,23)-60)||N(d,20)<N(first,23)-100||N(d,20)>N(first,23))
@@ -60,7 +64,7 @@ internal static class PlanAnnotationChecks
         var leading=corrected.Single(d=>Near(Width(d),25));
         if(!corrected.Any(d=>Near(Width(d),56)&&Near(N(d,23),N(leading,23))))
             throw new Exception("First and last plan gaps must share the actual middle-hole alignment.");
-        if(corrected.Count(d=>Near(Width(d),9))!=2)
+        if(corrected.Count(d=>Near(Width(d),9) && N(d,23)<N(leading,23))!=2)
             throw new Exception("Hidden or split left female groove must retain its depth dimension.");
         var female=ReadDimensions(calibrated).Where(d=>(int.Parse(d[70],CultureInfo.InvariantCulture)&7)==0&&Near(N(d,50),90)).ToArray();
         if(!female.Any(d=>Near(Math.Abs(N(d,24)-N(d,23)),80)&&N(d,10)<N(leading,13)))

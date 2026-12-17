@@ -23,7 +23,7 @@ internal static partial class MachiningDxf
             Point2 label=hole.Radius>=w.DimensionTextHeight*1.5 ?
                 new(hole.Center.X+hole.Radius*.4,hole.Center.Y+direction*hole.Radius*.3) :
                 new(hole.Center.X,front.Max.Y+w.DimensionRow*2);
-            w.DiameterDimension(hole.Center,hole.Radius,label);
+            w.Placement.Diameter(hole.Center,hole.Radius,label);
         }
     }
 
@@ -65,7 +65,9 @@ internal static partial class MachiningDxf
         // Its definition points and text stay beside the groove, not below the sheet.
         double shoulder=map.Dy+groove.Heights[^2];
         double opening=groove.Heights[^2]-groove.Heights[1];
-        double inset=Math.Min(w.DimensionRow*.5,Math.Max(w.DimensionTextHeight,opening*.25));
+        // Leave room above the number, including the short-label extension
+        // outside the groove. Otherwise the shoulder witness runs through 9/10.
+        double inset=Math.Min(w.DimensionRow*.9,Math.Max(w.DimensionTextHeight*1.4+w.TextGap,opening*.25));
         Horizontal(w,map.Dx+groove.OuterX,map.Dx+groove.InnerX,shoulder,shoulder-inset,w.FormatDimension(Math.Abs(groove.InnerX-groove.OuterX)));
     }
 
@@ -137,7 +139,7 @@ internal static partial class MachiningDxf
             Vertical(w, map.Min.X, lane, split, map.Max.Y, w.FormatDimension(map.Max.Y - split));
             heightColumn++;
         }
-        Vertical(w,map.Min.X,map.Min.X-w.DimensionRow*heightColumn,map.Min.Y,map.Max.Y,w.FormatDimension(map.Height));
+        Vertical(w,map.Min.X,map.Min.X-w.DimensionRow*heightColumn,map.Min.Y,map.Max.Y,w.FormatDimension(map.Height),overall:true);
         if(left!=null)DrawGroove(w,map,left);
         if(right!=null)DrawGroove(w,map,right);
     }
@@ -152,8 +154,8 @@ internal static partial class MachiningDxf
             .DistinctBy(e=>(Math.Round(Math.Min(e.A.X,e.B.X),2),Math.Round(Math.Min(e.A.Y,e.B.Y),2),Math.Round(Math.Max(e.A.X,e.B.X),2),Math.Round(Math.Max(e.A.Y,e.B.Y),2))).ToArray();
         bool left=bevels.Any(e=>On(e.A.X,b.MinX)||On(e.B.X,b.MinX));
         bool top=bevels.Any(e=>On(e.A.Y,b.MaxY)||On(e.B.Y,b.MaxY));
-        Horizontal(w,map.Min.X,map.Max.X,map.Max.Y,map.Max.Y+w.DimensionRow*(top?2:1),w.FormatDimension(map.Width));
-        Vertical(w,map.Min.X,map.Min.X-w.DimensionRow*(left?2:1),map.Min.Y,map.Max.Y,w.FormatDimension(map.Height));
+        Horizontal(w,map.Min.X,map.Max.X,map.Max.Y,map.Max.Y+w.DimensionRow*(top?2:1),w.FormatDimension(map.Width),overall:true);
+        Vertical(w,map.Min.X,map.Min.X-w.DimensionRow*(left?2:1),map.Min.Y,map.Max.Y,w.FormatDimension(map.Height),overall:true);
         foreach(var edge in bevels)
         {
             bool atLeft=On(edge.A.X,b.MinX)||On(edge.B.X,b.MinX),atTop=On(edge.A.Y,b.MaxY)||On(edge.B.Y,b.MaxY);

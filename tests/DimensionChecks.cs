@@ -94,6 +94,7 @@ internal static class DimensionChecks
             Check(dimensions.Count(d=>Math.Abs(Measurement(d)-9)<.001)==8,"Each of two sheets must show both joint depths in front and plan views");
             Check(dimensions.Any(d=>N(d,50)==90&&Math.Abs(Measurement(d)-40)<.001)&&dimensions.Any(d=>N(d,50)==90&&Math.Abs(Measurement(d)-50)<.001),"Each end needs its own groove height chain");
             Check(System.Text.RegularExpressions.Regex.IsMatch(AppBuildInfo.BuildDate,@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$"),"About-page build metadata needs hours, minutes and seconds");
+            DrawingLayoutChecks.Run(directory);
             count += TemplateChecks.Run(directory,page);
             if (externalTemplate != null)
             {

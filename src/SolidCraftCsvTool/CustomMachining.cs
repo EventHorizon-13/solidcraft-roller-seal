@@ -58,30 +58,6 @@ public sealed record CustomMachining(double?[]? RollerDistances = null, FaceCut[
     };
     internal static readonly string[] CutNames = ["台阶", "凹槽", "斜切角", "斜切台阶"];
     internal static readonly string[] HoleNames = ["圆形通孔", "圆形沉孔", "方形沉孔"];
-
-    internal IEnumerable<string> DrawingNotes()
-    {
-        static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
-        foreach (var entry in Cuts ?? [])
-        {
-            var p = entry.Profile;
-            // A through step or bevel is fully defined by its on-view dimensions.
-            // Keep notes for blind machining and complex contours.
-            if (p.Depth is null && p.Kind is CutKind.Step or CutKind.Bevel) continue;
-            double[] dimensions = p.Kind switch
-            {
-                CutKind.Step => [p.A, p.B],
-                CutKind.Notch => [p.A, p.B, p.C, p.D],
-                CutKind.Bevel => [p.A, p.B],
-                _ => [p.A, p.B, p.C]
-            };
-            string sizes = string.Join("  ", dimensions.Select((size, i) => $"{(char)('a' + i)}={N(size)}"));
-            string depth = p.Depth is double d ? $"  深 {N(d)}（{(p.FromOpposite ? "对侧" : "本侧")}）" : "  贯通";
-            yield return $"{FaceName(entry.Face)}  {CutNames[(int)p.Kind]}  {sizes}  转 {p.Rotation}°" + (p.Mirror ? "  镜像" : "") + depth;
-        }
-
-    }
-
 }
 
 internal static class MachiningList
