@@ -274,6 +274,99 @@ internal static class DesktopSmoke
         await Edit(original.Appearance, original.theme, save: true);
     }
 
+    static async Task VerifyCutGuide(MachiningWindow editor, DataGrid grid, string? screenshot)
+    {
+        Button Action(string title) => All(editor).OfType<Button>().Single(b => b.IsVisible && Equals(b.Content, title));
+        FrameworkElement Sketch() => All(editor).OfType<FrameworkElement>()
+            .Single(e => e.IsVisible && AutomationProperties.GetName(e) == "加工预览");
+        var cut = (MachiningWindow.CutRow)grid.Items[0];
+        cut.A = "30";
+        cut.B = "18";
+        async Task SelectKind(string kind, int blanks)
+        {
+            var picker = All(grid).OfType<ComboBox>().Single(c => c.IsVisible && c.Items.Contains(kind));
+            picker.SetCurrentValue(Selector.SelectedItemProperty, kind);
+            picker.GetBindingExpression(Selector.SelectedItemProperty)?.UpdateSource();
+            await Settle(editor);
+            if (cut.Kind != kind || cut.A != "30" || cut.B != "18" || cut.C != "" || cut.D != "" ||
+                !Action("填入建议值").IsEnabled || !AutomationProperties.GetHelpText(Sketch()).Contains("未写入") ||
+                All(grid).OfType<TextBlock>().Count(t => t.IsVisible && t.Text == "待填") != blanks)
+                throw new InvalidOperationException($"{kind} 未显示待填尺寸，或建议值被自动写入。");
+            try { cut.Read(); throw new InvalidOperationException("未填写的示意值被当成了实际加工数据。"); }
+            catch (InvalidDataException) { }
+        }
+
+        static IEnumerable<Drawing> Flatten(Drawing drawing)
+        {
+            yield return drawing;
+            if (drawing is DrawingGroup group)
+                foreach (var child in group.Children)
+                    foreach (var item in Flatten(child)) yield return item;
+        }
+        async Task VerifyOversize(string c, string d, string error, int labels)
+        {
+            cut.C = c;
+            cut.D = d;
+            await Settle(editor);
+            var sketch = Sketch();
+            var drawing = VisualTreeHelper.GetDrawing(sketch) ?? throw new InvalidOperationException("超限时预览为空。");
+            if (!AutomationProperties.GetHelpText(sketch).Contains(error) || Action("填入建议值").IsEnabled ||
+                Flatten(drawing).OfType<GlyphRunDrawing>().Count() < labels ||
+                !Flatten(drawing).OfType<GeometryDrawing>().Any(item => item.Pen?.DashStyle?.Dashes.Count > 0))
+                throw new InvalidOperationException($"{cut.Kind} 超限时缺少虚线轮廓、标注或具体原因：{error}");
+            Action("确定").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Settle(editor);
+            if (!editor.IsVisible || !editor.ValueOnSave.IsEmpty || cut.C != c || cut.D != d ||
+                !All(editor).OfType<TextBlock>().Any(t => t.IsVisible && t.Text.Contains("左视图切口 1") && t.Text.Contains(error)))
+                throw new InvalidOperationException("未保留超限输入，或未拦截无效切口。");
+            if (labels == 4)
+            {
+                if (screenshot != null) Capture(editor, Path.ChangeExtension(screenshot, "machining-over-limit.png"));
+                var (width, height) = (editor.Width, editor.Height);
+                editor.Width = editor.MinWidth;
+                editor.Height = editor.MinHeight;
+                await Settle(editor);
+                if (Sketch().ActualHeight <= 42 || VisualTreeHelper.GetDrawing(Sketch()) is not { } compact ||
+                    Flatten(compact).OfType<GlyphRunDrawing>().Count() < labels)
+                    throw new InvalidOperationException("最小窗口的超限提示挤掉了标注或预览。");
+                if (screenshot != null) Capture(editor, Path.ChangeExtension(screenshot, "machining-limit-compact.png"));
+                editor.Width = width;
+                editor.Height = height;
+            }
+            cut.C = cut.D = "";
+            await Settle(editor);
+        }
+
+        await SelectKind("斜切台阶", 1);
+        if (screenshot != null) Capture(editor, Path.ChangeExtension(screenshot, "machining-sloped.png"));
+        await VerifyOversize("200", "", "c = 200", 3);
+        await SelectKind("凹槽", 2);
+        await VerifyOversize("90", "9", "a+c = 120", 4);
+        double oldWidth = Sketch().ActualWidth;
+        double oldHeight = Sketch().ActualHeight;
+        if (editor.Width >= 880 && editor.Height >= 530 && oldHeight < 180)
+            throw new InvalidOperationException("宽窗非标加工预览仍过小。");
+        Action("放大预览").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle(editor);
+        if (Sketch().ActualWidth <= oldWidth && Sketch().ActualHeight <= oldHeight)
+            throw new InvalidOperationException("放大预览没有增加画布尺寸。");
+        Action("返回编辑").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle(editor);
+        if (screenshot != null)
+        {
+            DesktopApp.SetAppearance(AppearanceMode.Dark);
+            await Settle(editor);
+            Capture(editor, Path.ChangeExtension(screenshot, "machining-groove-dark.png"));
+            DesktopApp.SetAppearance(AppearanceMode.Light);
+            await Settle(editor);
+        }
+        Action("填入建议值").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle(editor);
+        if (cut.Read() is not { Kind: CutKind.Notch, A: 30, B: 18, C: > 0, D: 9 } || Action("填入建议值").IsEnabled ||
+            All(grid).OfType<TextBlock>().Any(t => t.IsVisible && t.Text == "待填"))
+            throw new InvalidOperationException("切口建议值未正确补全，或修改了已有尺寸。");
+    }
+
     static async Task VerifyMachiningWindows(MainWindow window, string? screenshot)
     {
         var row = ModelRules.Validate([ModelRules.DefaultRow()])[0];
@@ -305,6 +398,12 @@ internal static class DesktopSmoke
         var cutGrid = All(editor).OfType<DataGrid>().Single(g => g.IsVisible);
         await Settle(editor);
         await VerifyShiftWheel(editor, cutGrid);
+        editor.Width = width;
+        editor.Height = height;
+        await Settle(editor);
+        await VerifyCutGuide(editor, cutGrid, screenshot);
+        editor.Width = editor.MinWidth;
+        editor.Height = editor.MinHeight;
         tabs.SelectedIndex = 1;
         await Settle(editor);
         All(editor).OfType<Button>().Single(b => b.IsVisible && Equals(b.Content, "添加孔组"))

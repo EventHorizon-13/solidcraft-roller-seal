@@ -10,6 +10,13 @@ ThemeChecks.Run();
 if (args.Length == 4 && args[0] == "--custom-machining")
 {
     await CustomMachiningChecks.RunAsync(args[1], args[2], args[3]);
+    await JointCompletenessChecks.RunAsync(args[1], args[2], Path.Combine(args[3], "joint-completeness"));
+    return;
+}
+
+if (args.Length == 4 && args[0] == "--joint-completeness")
+{
+    await JointCompletenessChecks.RunAsync(args[1], args[2], args[3]);
     return;
 }
 

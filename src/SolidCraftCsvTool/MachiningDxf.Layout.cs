@@ -39,15 +39,15 @@ internal static partial class MachiningDxf
         Map front=Normalize(page.Front),top=Normalize(page.Top),end=Normalize(page.End);
         EndGroove? Joint(bool left, (double Width, double Depth)? size)
         {
-            if (size is not { } joint) return FindGroove(top, left);
+            if (size is not { } joint) return page.Joints == null ? FindGroove(top, left) : null;
             var bounds = top.Projection.Bounds;
             double x = left ? bounds.MinX : bounds.MaxX;
             double margin = (bounds.Height - joint.Width) / 2;
             return new EndGroove(x, x + (left ? joint.Depth : -joint.Depth),
                 IncludeEnds([bounds.MinY + margin, bounds.MaxY - margin], bounds.MinY, bounds.MaxY), left);
         }
-        var socket = Joint(true, page.Plan?.Socket);
-        var tongue = Joint(false, page.Plan?.Tongue);
+        var socket = Joint(true, page.Joints is {} joints ? joints.Socket : page.Plan?.Socket);
+        var tongue = Joint(false, page.Joints is {} observed ? observed.Tongue : page.Plan?.Tongue);
         IReadOnlyList<ArcPath> frontArcs=[];
         Scene View(Map map, MachiningFace face, Action<IReadOnlyList<ArcPath>> annotate) => writer.Record(() =>
         {
@@ -60,7 +60,7 @@ internal static partial class MachiningDxf
         var frontScene = View(front, MachiningFace.Front, arcs =>
         {
             frontArcs = arcs;
-            DrawFrontAnnotations(writer,front,frontArcs,page.Plan?.UsesExplicitRollerMarks == true, socket, tongue);
+            DrawFrontAnnotations(writer,front,frontArcs,page.Plan?.UsesExplicitRollerMarks == true, socket, tongue, page.Joints?.Tongue != null || page.Plan?.Tongue != null || HasProjectedTongue(top,tongue));
             DrawExplicitRollerDimensions(writer,front,page.Plan);
         });
         var planScene = View(top, MachiningFace.Top, _ =>
@@ -349,22 +349,21 @@ internal static partial class MachiningDxf
         }
     }
 
-    static void RenderSheets(Writer writer,IReadOnlyList<StepDrawingPage> pages)
+    static Box2 RenderSheet(Writer writer, StepDrawingPage page, string outputName, int number, int count,
+        double? previousBottom = null)
     {
         var frame = writer.Resources.Frame;
         double width = frame?.Boundary.Width ?? 1190, height = frame?.Boundary.Height ?? 849;
         double bottom = frame == null ? 135 : frame.TitleTop-frame.Boundary.MinY;
         double inset = frame == null ? 20 : 0;
-        double sheetY = 0;
-        for (int i=0;i<pages.Count;i++)
-        {
-            var scene = PlanPage(writer,pages[i]).Arrange(writer,out double factor);
-            double sheetWidth = width*factor, sheetHeight = height*factor;
-            if(i>0) sheetY -= sheetHeight+writer.Options.SheetGap;
-            if(writer.Options.IncludeFrame) writer.DrawFrame(sheetY,factor,sheetWidth,sheetHeight,DrawingName(pages[i].Name,i+1),i+1);
-            var b = scene.Bounds;
-            scene.Render((sheetWidth-b.Width)/2-b.MinX, sheetY+((height-inset+bottom)*factor-b.Height)/2-b.MinY);
-        }
+        var scene = PlanPage(writer,page).Arrange(writer,out double factor);
+        double sheetWidth = width*factor, sheetHeight = height*factor;
+        double sheetY = previousBottom is double y ? y - sheetHeight - writer.Options.SheetGap : 0;
+        if(writer.Options.IncludeFrame) writer.DrawFrame(sheetY,factor,sheetWidth,sheetHeight,DrawingName(page.Name,number),number);
+        writer.DrawFooter(sheetY, sheetWidth, sheetHeight, outputName, number, count);
+        var b = scene.Bounds;
+        scene.Render((sheetWidth-b.Width)/2-b.MinX, sheetY+((height-inset+bottom)*factor-b.Height)/2-b.MinY);
+        return new(0, sheetY, sheetWidth, sheetY+sheetHeight);
     }
 
     // Assign close labels to separate dimension rows; numeric values and

@@ -32,8 +32,9 @@ internal static class BatchOptionsChecks
         string result=Path.Combine(directory,"titlebar-only.dxf");
         MachiningDxf.Write(result,new("辊密封_1027_A01",front,top,end,DxfFeatureDetector.Analyze(front,top)),new(){TemplatePath=template});
         var saved=DxfDocument.Load(result)??throw new Exception("Cannot reopen titlebar-only drawing.");
-        if(saved.Entities.Texts.Any() || !saved.Entities.Inserts.SelectMany(i=>i.Attributes).Any(a=>Convert.ToString(a.Value)=="辊密封A01"))
-            throw new Exception("Root drawing name must be removed while the titlebar keeps the real part number.");
+        if(saved.Entities.Texts.Single() is not { Layer.Name: "FOOTER", Value: "titlebar-only" } ||
+            !saved.Entities.Inserts.SelectMany(i=>i.Attributes).Any(a=>Convert.ToString(a.Value)=="辊密封A01"))
+            throw new Exception("Only the file footer may appear outside the titlebar, which keeps the real part number.");
         Console.WriteLine("PASS: daily/custom naming, six-row UTF-8 CSV, task CSV round trip, titlebar-only part name.");
     }
 

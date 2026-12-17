@@ -2,7 +2,7 @@ namespace SolidCraftCsvTool;
 
 internal static partial class MachiningDxf
 {
-    static void DrawFrontAnnotations(Writer w, Map front, IReadOnlyList<ArcPath> arcs, bool explicitRollerMarks = false, EndGroove? socket = null, EndGroove? tongue = null)
+    static void DrawFrontAnnotations(Writer w, Map front, IReadOnlyList<ArcPath> arcs, bool explicitRollerMarks = false, EndGroove? socket = null, EndGroove? tongue = null, bool verifiedTongue = false)
     {
         // Dimension only supported geometry. Circle tessellation vertices are never
         // treated as step edges, and hidden fragments cannot introduce extra marks.
@@ -34,7 +34,8 @@ internal static partial class MachiningDxf
             Horizontal(w, outer, outer + (joint.Left ? depth : -depth), front.Min.Y,
                 front.Min.Y - w.DimensionRow, w.FormatDimension(depth));
         }
-        DrawLowerDimensions(w, front, socket == null && tongue == null ? 0 : 1);
+        double? tongueDepth = verifiedTongue && tongue != null ? Math.Abs(tongue.InnerX - tongue.OuterX) : null;
+        DrawLowerDimensions(w, front, socket == null && tongue == null ? 0 : 1, tongueDepth);
         Vertical(w, front.Min.X, front.Min.X - w.DimensionRow, front.Min.Y, front.Max.Y, w.FormatDimension(front.Height),overall:true);
         if (!explicitRollerMarks) DrawHoleDiameters(w, front, arcs);
 
@@ -48,7 +49,7 @@ internal static partial class MachiningDxf
     }
     static void DrawEndAnnotations(Writer w,Map end)=>DrawEndSizeAndBevel(w,end);
 
-    static void DrawLowerDimensions(Writer w, Map map, int reservedRows = 0)
+    static void DrawLowerDimensions(Writer w, Map map, int reservedRows = 0, double? tongueDepth = null)
     {
         Box2 bounds = map.Projection.Bounds;
         // A tongue can increase overall length beyond the main body. Preserve
@@ -59,9 +60,14 @@ internal static partial class MachiningDxf
             (Math.Abs(Math.Min(edge.A.X, edge.B.X) - bounds.MinX) < 0.05 ||
              Math.Abs(Math.Max(edge.A.X, edge.B.X) - bounds.MaxX) < 0.05))
             .OrderByDescending(edge => Math.Abs(edge.A.X - edge.B.X)).FirstOrDefault();
-        if (body != null)
-            Horizontal(w, map.P(body.A).X, map.P(body.B).X, map.Min.Y, map.Min.Y - (reservedRows + 1) * w.DimensionRow, w.FormatDimension(Math.Abs(body.A.X - body.B.X)),overall:true);
-        Horizontal(w, map.Min.X, map.Max.X, map.Min.Y, map.Min.Y - (reservedRows + (body == null ? 1 : 2)) * w.DimensionRow, w.FormatDimension(map.Width),overall:true);
+        double bodyLine = map.Min.Y - (reservedRows + 1) * w.DimensionRow;
+        bool knownTongue = tongueDepth is > .05 && tongueDepth.Value < map.Width - .05;
+        if (knownTongue)
+            Horizontal(w, map.Min.X, map.Max.X - tongueDepth!.Value, map.Min.Y, bodyLine,
+                w.FormatDimension(map.Width - tongueDepth.Value), overall: true);
+        else if (body != null)
+            Horizontal(w, map.P(body.A).X, map.P(body.B).X, map.Min.Y, bodyLine, w.FormatDimension(Math.Abs(body.A.X - body.B.X)),overall:true);
+        Horizontal(w, map.Min.X, map.Max.X, map.Min.Y, map.Min.Y - (reservedRows + (knownTongue || body != null ? 2 : 1)) * w.DimensionRow, w.FormatDimension(map.Width),overall:true);
     }
 
     static double[] AxisMarks(Projection2 view, bool axisX)

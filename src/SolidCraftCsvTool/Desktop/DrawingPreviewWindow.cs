@@ -219,6 +219,15 @@ internal sealed class DrawingPreviewWindow : Window
                             return P(new(arc.Center.X + arc.Radius * Math.Cos(angle), arc.Center.Y + arc.Radius * Math.Sin(angle)));
                         }), false, pen);
                         break;
+                    case PreviewFooter footer:
+                        Point baseline = P(footer.Position);
+                        var caption = new FormattedText(footer.Text, CultureInfo.GetCultureInfo("zh-CN"),
+                            FlowDirection.LeftToRight, new Typeface(DesktopChrome.FontStack),
+                            Math.Max(1, scale * footer.Height), pen.Brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                        dc.PushTransform(new ScaleTransform(footer.WidthFactor, 1, baseline.X, baseline.Y));
+                        dc.DrawText(caption, new Point(baseline.X, baseline.Y - caption.Baseline));
+                        dc.Pop();
+                        break;
                     case PreviewLabel label:
                         Point position = P(label.Position);
                         var formatted = new FormattedText(label.Text, CultureInfo.GetCultureInfo("zh-CN"),

@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         Title=AppBuildInfo.WindowTitle;
         output.Text=settings.output;
         outputBase.Text=OutputNames.SharedBase(settings.outputBase ?? settings.dxfBase ?? settings.stepBase);
+        outputBase.TextChanged += (_, _) => MarkInlinePreviewStale();
         Topmost=settings.topmost;
         foreach(string name in ModelRules.Columns)
         {
@@ -466,9 +467,9 @@ public partial class MainWindow : Window
         if (cancellation != null) return;
         try
         {
-            ResolveLocalTemplates();
+            ResolveLocalTemplates();RefreshDefaultNames();
             var rows = ModelRules.Validate(GetRows());
-            var options = drawingOptions;
+            var options = drawingOptions with { OutputFileName = CustomFileName(".dxf", displayedStamp) };
             cancellation = new();
             SetRunning(true);
             BeginOperationProgress("正在整理参数…",rows.Count,false);
@@ -481,10 +482,10 @@ public partial class MainWindow : Window
             var drawings = await Task.Run(async () =>
             {
                 var pages = await Exporter.PreviewAsync(rows, Path.GetFullPath(nativeTemplatePath), ControlPort, progress, token);
-                return pages.Select(page =>
+                return pages.Select((page, i) =>
                 {
                     token.ThrowIfCancellationRequested();
-                    return MachiningDxf.CreatePreview(page, options);
+                    return MachiningDxf.CreatePreview(page, options, i + 1, pages.Count);
                 }).ToArray();
             }, token);
             FinishOperationProgress("图纸已生成");
