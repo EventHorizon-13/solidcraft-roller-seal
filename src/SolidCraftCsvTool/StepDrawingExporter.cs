@@ -563,7 +563,9 @@ internal static partial class MachiningDxf
         {
             double round=Resources.Style.DimRoundoff;
             if(round>0)value=Math.Round(value/round,MidpointRounding.AwayFromZero)*round;
-            return value.ToString("0."+new string('#',Math.Clamp((int)Resources.Style.LengthPrecision,0,8)),CultureInfo.InvariantCulture).TrimEnd('.');
+            var decimals = new string(Resources.Style.SuppressLinearTrailingZeros ? '#' : '0',
+                Math.Clamp((int)Resources.Style.LengthPrecision,0,8));
+            return value.ToString("0."+decimals,CultureInfo.InvariantCulture).TrimEnd('.');
         }
         public void SetOffset(double x,double y){offsetX=x;offsetY=y;}
         public Scene Record(Action draw)
@@ -598,42 +600,100 @@ internal static partial class MachiningDxf
             entity.Layer=layers[layer];if(layer=="HIDDEN")entity.LinetypeScale=Options.HiddenLineScale;
             document.Entities.Add(entity);
         }
-        public void LinearDimension(Point2 a,Point2 b,Point2 line,Point2 text,double rotation,Action drawGraphics)
+        public ViewPlacement Placement { get; set; } = null!;
+
+        // netDxf rebuilds *D blocks on Add, overwriting the requested text
+        // position. Set both the editable reference point and its cached MTEXT
+        // afterwards: PDF consumers render the block, CAD may regenerate it.
+        void PositionText(netDxf.Entities.Dimension dimension, Point2 text, double rotation)
         {
-            // Omit only the unwanted 1.11/1.26 mm plan details, without merging
-            // neighboring dimensions or changing the projected geometry.
-            double measured=rotation==0 ? Math.Abs(b.X-a.X) : Math.Abs(b.Y-a.Y);
-            if(SuppressPlanTongueDetail && (FormatDimension(measured) is "1.11" or "1.26"))return;
-            if(recording!=null)
+            dimension.TextReferencePoint = World2(text);
+            foreach (var label in dimension.Block.Entities.OfType<netDxf.Entities.MText>())
             {
-                Scene parent=recording;Scene graphics=Record(drawGraphics);Box2 box=graphics.Bounds;
-                double pad=Math.Max(ArrowSize,ExtensionBeyond);
-                parent.Add((x,y)=>{SetOffset(x,y);LinearDimension(a,b,line,text,rotation,drawGraphics);},new(box.MinX-pad,box.MinY-pad,box.MaxX+pad,box.MaxY+pad));return;
+                label.AttachmentPoint = netDxf.Entities.MTextAttachmentPoint.MiddleCenter;
+                label.Position = World3(text);
+                label.Rotation = rotation;
             }
-            if (preview != null) { drawGraphics(); return; }
-            double distance=rotation==0 ? line.Y-a.Y : a.X-line.X;
-            var dimension=new netDxf.Entities.LinearDimension(World2(a),World2(b),distance,rotation,Resources.Style)
-            { UserText="<>",TextReferencePoint=World2(text) };
-            Add(dimension,"DIM");
         }
+
+        public void DrawLinear(LinearMark mark,double offset,Point2 text,string label,double start,double end)
+        {
+            double rotation = mark.Vertical ? 90 : 0;
+            var a = mark.A; var b = mark.B;
+            void Graphics()
+            {
+                void Witness(Point2 p,double along)
+                {
+                    double from = mark.Vertical ? p.X : p.Y;
+                    double sign = Math.Sign(offset-from);
+                    Line(mark.At(along,from+sign*ExtensionGap),mark.At(along,offset+sign*ExtensionBeyond));
+                }
+                Witness(a,mark.Start);
+                Witness(b,mark.End);
+                Line(mark.At(start,offset),mark.At(end,offset));
+                var tip1=mark.At(mark.Start,offset);var tip2=mark.At(mark.End,offset);
+                double size=Math.Min(ArrowSize,(mark.End-mark.Start)/3);
+                Arrow(this,tip1,tip2,size);Arrow(this,tip2,tip1,size);
+                Text(label,text,DimensionTextHeight,rotation:rotation);
+            }
+            if (recording is { } scene)
+            {
+                var bounds = Record(Graphics).Bounds;
+                scene.Add((x,y)=>{ SetOffset(x,y); DrawLinear(mark,offset,text,label,start,end); },bounds);
+                return;
+            }
+            if (preview != null) { Graphics(); return; }
+            // netDxf offsets the line from the midpoint of the two witness
+            // origins (these differ for slopes and non-level hole chains).
+            var dimension=new netDxf.Entities.LinearDimension(World2(a),World2(b),
+                mark.Vertical ? (a.X+b.X)/2-offset : offset-(a.Y+b.Y)/2,rotation,Resources.Style)
+                { UserText = mark.Reference ? "(<>)" : "<>" };
+            Add(dimension,"DIM");
+            PositionText(dimension,text,rotation);
+            void Extend(double from,double to)
+            {
+                if (Math.Abs(to-from)<.001) return;
+                dimension.Block.Entities.Add(new netDxf.Entities.Line(World3(mark.At(from,offset)),World3(mark.At(to,offset)))
+                    { Color=Resources.Style.DimLineColor });
+            }
+            Extend(start,mark.Start);
+            Extend(mark.End,end);
+        }
+
         public void DiameterDimension(Point2 center,double radius,Point2 text)
         {
-            if(recording!=null)
+            string label = "Ø"+FormatDimension(radius*2);
+            var box = TextBounds(label,text,DimensionTextHeight,0);
+            double d = Math.Max(.0001,Distance(center,text));
+            double ux = (text.X-center.X)/d, uy = (text.Y-center.Y)/d;
+            var edge = new Point2(center.X+radius*ux,center.Y+radius*uy);
+            double length = Math.Min(box.Width/Math.Max(.0001,Math.Abs(ux)),box.Height/Math.Max(.0001,Math.Abs(uy)))/2;
+            double offset = d+Math.Sign(radius-d)*length;
+            var stop = new Point2(center.X+offset*ux,center.Y+offset*uy);
+            double size = Math.Min(ArrowSize,Distance(edge,stop)*.55);
+            var left = new Point2(edge.X+Math.Sign(offset-radius)*size*(ux-.42*uy),edge.Y+Math.Sign(offset-radius)*size*(uy+.42*ux));
+            var right = new Point2(edge.X+Math.Sign(offset-radius)*size*(ux+.42*uy),edge.Y+Math.Sign(offset-radius)*size*(uy-.42*ux));
+            if (recording != null)
             {
-                Box2 b=Union([new(center.X-radius,center.Y-radius,center.X+radius,center.Y+radius),TextBounds("Ø"+FormatDimension(radius*2),text,DimensionTextHeight,0)]);
-                recording.Add((x,y)=>{SetOffset(x,y);DiameterDimension(center,radius,text);},b);return;
+                var bounds = Union([box,DrawingResources.BoundsOf([edge,left,right,stop])]);
+                recording.Add((x,y)=>{ SetOffset(x,y); DiameterDimension(center,radius,text); },bounds);
+                return;
             }
             if (preview != null)
             {
-                Point2 edge = new(center.X + radius, center.Y);
-                Line(center, edge);
-                Line(edge, text);
-                Text("Ø" + FormatDimension(radius * 2), text, DimensionTextHeight);
+                Line(edge,stop); Line(edge,left); Line(edge,right);
+                Text(label,text,DimensionTextHeight);
                 return;
             }
-            var dimension=new netDxf.Entities.DiametricDimension(World2(center),World2(new(center.X+radius,center.Y)),Resources.Style)
-            {UserText="<>",TextReferencePoint=World2(text)};
+            var dimension = new netDxf.Entities.DiametricDimension(World2(center),World2(edge),Resources.Style){ UserText="<>" };
             Add(dimension,"DIM");
+            PositionText(dimension,text,0);
+            // A semicircular opening has no opposite edge on the part. Draw
+            // just the actual radial leader, keeping a native diameter entity.
+            var block = dimension.Block.Entities;
+            foreach (var item in block.Where(e=>e is not netDxf.Entities.MText).ToArray()) block.Remove(item);
+            foreach (var p in new[]{stop,left,right})
+                block.Add(new netDxf.Entities.Line(World3(edge),World3(p)){ Color=Resources.Style.DimLineColor });
         }
         public void Line(Point2 a,Point2 b,string layer="DIM")
         {
@@ -644,7 +704,22 @@ internal static partial class MachiningDxf
         }
         public void Arc(Point2 center,double radius,double startDegrees,double endDegrees,string layer)
         {
-            if(recording!=null){recording.Add((x,y)=>{SetOffset(x,y);Arc(center,radius,startDegrees,endDegrees,layer);},new(center.X-radius,center.Y-radius,center.X+radius,center.Y+radius));return;}
+            if (recording != null)
+            {
+                // Partial bores occupy their drawn arc, not the missing half.
+                Point2 At(double angle)
+                {
+                    double rad = angle*Math.PI/180;
+                    return new(center.X+radius*Math.Cos(rad),center.Y+radius*Math.Sin(rad));
+                }
+                double sweep = endDegrees-startDegrees;
+                if (sweep<0) sweep+=360;
+                var points = new List<Point2>{At(startDegrees),At(endDegrees)};
+                for (double angle = Math.Ceiling(startDegrees/90)*90; angle<startDegrees+sweep; angle+=90)
+                    points.Add(At(angle));
+                recording.Add((x,y)=>{SetOffset(x,y);Arc(center,radius,startDegrees,endDegrees,layer);},DrawingResources.BoundsOf(points));
+                return;
+            }
             if (preview != null) { preview.Add(new PreviewArc(Move(center), radius, startDegrees, endDegrees, layer)); return; }
             static double N(double a)=>(a%360+360)%360;
             Add(new netDxf.Entities.Arc(World3(center),radius,N(startDegrees),N(endDegrees)),layer);
@@ -752,8 +827,8 @@ internal static partial class MachiningDxf
     internal static DrawingPreview CreatePreview(StepDrawingPage page, DrawingOptions options)
     {
         var marks = new List<PreviewMark>();
-        using var writer = new Writer("", options with { IncludeFrame = false }, marks);
-        Scene scene = PlanPage(writer, page, null);
+        using var writer = new Writer("", options, marks);
+        Scene scene = PlanPage(writer, page).Arrange(writer,out _);
         scene.Render(0, 0);
         return new(page.Name, scene.Bounds, marks);
     }
@@ -1128,39 +1203,20 @@ internal static partial class MachiningDxf
     static double SignedAngle(Point2 a, Point2 b, Point2 center) => Math.Atan2((a.X - center.X) * (b.Y - center.Y) - (a.Y - center.Y) * (b.X - center.X), (a.X - center.X) * (b.X - center.X) + (a.Y - center.Y) * (b.Y - center.Y)) * 180 / Math.PI;
     static double Angle(Point2 center, Point2 p) { double degrees = Math.Atan2(p.Y - center.Y, p.X - center.X) * 180 / Math.PI; return degrees < 0 ? degrees + 360 : degrees; }
 
-    static void Horizontal(Writer w, double x1, double x2, double featureY, double dimY, string label, double? secondY=null)
+    static void Horizontal(Writer w, double x1, double x2, double featureY, double dimY, string label, double? secondY=null,
+        bool reference=false, bool overall=false)
     {
         double y1=featureY,y2=secondY??featureY;
-        if (x2 < x1) { (x1, x2) = (x2, x1); (y1,y2)=(y2,y1); }
-        if (x2 - x1 < 0.05) return;
-        double direction1 = Math.Sign(dimY - y1), direction2=Math.Sign(dimY-y2);
-        Point2 text = new((x1 + x2) / 2, dimY + w.DimensionTextHeight / 2 + w.TextGap);
-        w.LinearDimension(new(x1, y1), new(x2, y2), new(x2, dimY), text, 0, () =>
-        {
-            w.Line(new(x1, y1 + direction1*w.ExtensionGap), new(x1, dimY + direction1*w.ExtensionBeyond), "DIM");
-            w.Line(new(x2, y2 + direction2*w.ExtensionGap), new(x2, dimY + direction2*w.ExtensionBeyond), "DIM");
-            w.Line(new(x1, dimY), new(x2, dimY), "DIM");
-            double size = Math.Min(w.ArrowSize, (x2 - x1) / 3);
-            Arrow(w, new(x1, dimY), new(x2, dimY), size); Arrow(w, new(x2, dimY), new(x1, dimY), size);
-            w.Text(label, text, w.DimensionTextHeight);
-        });
+        if (x2 < x1) { (x1,x2)=(x2,x1); (y1,y2)=(y2,y1); }
+        w.Placement.Add(new(new(x1,y1),new(x2,y2),dimY,label,false,reference,overall));
     }
 
-    static void Vertical(Writer w, double featureX, double dimX, double y1, double y2, string label)
+    static void Vertical(Writer w, double featureX, double dimX, double y1, double y2, string label, double? secondX=null,
+        bool reference=false, bool overall=false)
     {
-        if (y2 < y1) (y1, y2) = (y2, y1);
-        if (y2 - y1 < 0.05) return;
-        double direction = Math.Sign(dimX - featureX);
-        Point2 text = new(dimX - w.DimensionTextHeight / 2 - w.TextGap, (y1 + y2) / 2);
-        w.LinearDimension(new(featureX, y1), new(featureX, y2), new(dimX, y2), text, 90, () =>
-        {
-            w.Line(new(featureX + direction*w.ExtensionGap, y1), new(dimX + direction*w.ExtensionBeyond, y1), "DIM");
-            w.Line(new(featureX + direction*w.ExtensionGap, y2), new(dimX + direction*w.ExtensionBeyond, y2), "DIM");
-            w.Line(new(dimX, y1), new(dimX, y2), "DIM");
-            double size = Math.Min(w.ArrowSize, (y2 - y1) / 3);
-            Arrow(w, new(dimX, y1), new(dimX, y2), size); Arrow(w, new(dimX, y2), new(dimX, y1), size);
-            w.Text(label, text, w.DimensionTextHeight, rotation: 90);
-        });
+        double x1=featureX,x2=secondX??featureX;
+        if (y2 < y1) { (y1,y2)=(y2,y1); (x1,x2)=(x2,x1); }
+        w.Placement.Add(new(new(x1,y1),new(x2,y2),dimX,label,true,reference,overall));
     }
 
     static void DrawHorizontalChain(Writer w, Map map, double[] marks, double y)

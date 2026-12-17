@@ -35,7 +35,7 @@ internal static partial class MachiningDxf
                 front.Min.Y - w.DimensionRow, w.FormatDimension(depth));
         }
         DrawLowerDimensions(w, front, socket == null && tongue == null ? 0 : 1);
-        Vertical(w, front.Min.X, front.Min.X - w.DimensionRow, front.Min.Y, front.Max.Y, w.FormatDimension(front.Height));
+        Vertical(w, front.Min.X, front.Min.X - w.DimensionRow, front.Min.Y, front.Max.Y, w.FormatDimension(front.Height),overall:true);
         if (!explicitRollerMarks) DrawHoleDiameters(w, front, arcs);
 
     }
@@ -60,8 +60,8 @@ internal static partial class MachiningDxf
              Math.Abs(Math.Max(edge.A.X, edge.B.X) - bounds.MaxX) < 0.05))
             .OrderByDescending(edge => Math.Abs(edge.A.X - edge.B.X)).FirstOrDefault();
         if (body != null)
-            Horizontal(w, map.P(body.A).X, map.P(body.B).X, map.Min.Y, map.Min.Y - (reservedRows + 1) * w.DimensionRow, w.FormatDimension(Math.Abs(body.A.X - body.B.X)));
-        Horizontal(w, map.Min.X, map.Max.X, map.Min.Y, map.Min.Y - (reservedRows + (body == null ? 1 : 2)) * w.DimensionRow, w.FormatDimension(map.Width));
+            Horizontal(w, map.P(body.A).X, map.P(body.B).X, map.Min.Y, map.Min.Y - (reservedRows + 1) * w.DimensionRow, w.FormatDimension(Math.Abs(body.A.X - body.B.X)),overall:true);
+        Horizontal(w, map.Min.X, map.Max.X, map.Min.Y, map.Min.Y - (reservedRows + (body == null ? 1 : 2)) * w.DimensionRow, w.FormatDimension(map.Width),overall:true);
     }
 
     static double[] AxisMarks(Projection2 view, bool axisX)

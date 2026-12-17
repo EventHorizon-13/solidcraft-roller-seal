@@ -82,7 +82,7 @@ internal sealed record DrawingResources(DimensionStyle Style, FrameSource? Frame
         TextStyle = new TextStyle("SYMBOLS", "isocp.shx") { BigFont = "extfont.shx" },
         TextHeight = 0.6, DimScaleOverall = 20, ArrowSize = 0.2, ExtLineOffset = 0.2,
         ExtLineExtend = 0.4, DimBaselineSpacing = 1, TextOffset = 0.1, DimRoundoff = 0.01,
-        LengthPrecision = 3, TextColor = new AciColor(3), DimLineColor = new AciColor(4), ExtLineColor = new AciColor(4),
+        LengthPrecision = 3, SuppressLinearTrailingZeros = true, TextColor = new AciColor(3), DimLineColor = new AciColor(4), ExtLineColor = new AciColor(4),
         TextVerticalPlacement = DimensionStyleTextVerticalPlacement.Above
     };
 

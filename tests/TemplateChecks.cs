@@ -54,7 +54,10 @@ internal static class TemplateChecks
         Check(DrawingResources.TitleFields(options).Any(f=>f.Key=="MATERIAL"&&f.Value=="原材料"),"Title customization must leave the source template unchanged");
         string crowded=Path.Combine(directory,"crowded-sample.dxf");
         var tightTop=page.Top with{Lines=page.Top.Lines.Append(new Line2(new(32,0),new(32,160),"VISIBLE")).ToArray()};
-        MachiningDxf.Write(crowded,page with{Top=tightTop});
+        // A front arc would deliberately suppress the stray x=32 edge:
+        // only a straight-edged fixture exercises the 30 + 2 mm chain.
+        var plainFront = new Projection2("front",[],[new([new(0,0),new(300,0),new(300,100),new(0,100)],true,"VISIBLE")],new(0,0,300,100));
+        MachiningDxf.Write(crowded,page with{Front=plainFront,Top=tightTop});
         var dense=DxfDocument.Load(crowded)??throw new Exception("Cannot read dense annotation fixture");
         Check(dense.Entities.Dimensions.Any(),"Dense dimension output must reopen; serialized spacing is verified independently with ezdxf");
         bool rejected=false;
