@@ -22,6 +22,9 @@ internal sealed class SettingsWindow : Window
     readonly CheckBox overwriteFiles=new(){Content="覆盖文件",Margin=new Thickness(0,4,0,4)};
     readonly CheckBox combineStep=new(){Content="合并 STEP",Margin=new Thickness(0,4,0,4),ToolTip="仅导出完整项目时生效"};
     readonly Grid titles=new();
+    readonly CheckBox footerVisible = new() { Content = "显示文件名和页码", Margin = new(0, 4, 0, 6) };
+    readonly CheckBox footerAvoid = new() { Content = "自动避开图框文字", Margin = new(0, 0, 0, 6) };
+    readonly TextBox footerX = Field(), footerY = Field(), footerHeight = Field(), footerWidth = Field();
     readonly Dictionary<string,TextBox> titleEditors=new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string,string> titleValues;
     internal readonly TabControl Tabs=new();
@@ -77,7 +80,11 @@ internal sealed class SettingsWindow : Window
         margin.Text=initial.FrameMargin.ToString(CultureInfo.InvariantCulture);sheetGap.Text=initial.SheetGap.ToString(CultureInfo.InvariantCulture);
         var dimensions=Rows();Add(dimensions,"标注样式",styles);Add(dimensions,"隐藏线比例",hidden);Add(dimensions,"视图净间距 / mm",viewGap);
         Add(dimensions,"图框留白 / mm",margin);Add(dimensions,"图纸间距 / mm",sheetGap);Page("标注与排布", "标注与排布", "调整尺寸样式、视图间距与图纸留白。", dimensions);
-        Page("标题栏属性", "标题栏属性", null, titles);titles.IsEnabled=frame.IsChecked==true;
+        var titlePage = new StackPanel();
+        titlePage.Children.Add(titles);
+        titlePage.Children.Add(FooterFields());
+        Page("标题栏属性", "标题栏属性", null, titlePage);
+        titles.IsEnabled=frame.IsChecked==true;
         frame.Checked+=(_,_)=>titles.IsEnabled=true;frame.Unchecked+=(_,_)=>titles.IsEnabled=false;
         LoadTemplate(initial.DimensionStyleName);
         appearance.SelectionChanged += PreviewAppearance;
@@ -95,6 +102,55 @@ internal sealed class SettingsWindow : Window
         buttons.Children.Add(save);
         Content = DesktopChrome.Dialog(Tabs, buttons, DesktopChrome.Header("设置"));
     }
+    Grid FooterFields()
+    {
+        var grid = Rows();
+        grid.Margin = new(0, 12, 0, 4);
+        void Full(UIElement element)
+        {
+            int row = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            Grid.SetRow(element, row);
+            Grid.SetColumnSpan(element, 2);
+            grid.Children.Add(element);
+        }
+        Full(new Separator { Margin = new(0, 0, 0, 10) });
+        Full(DesktopChrome.Heading("文件名和页码", 15));
+        Full(new TextBlock
+        {
+            Text = "以图框左下角为原点（无图框时为纸面左下角），X 向右、Y 向上。按 A4 图纸毫米设置。",
+            TextWrapping = TextWrapping.Wrap, Opacity = .75, Margin = new(0, 3, 0, 6)
+        });
+        Full(footerVisible);
+        footerAvoid.ToolTip = "必要时向上移开；如需严格按 X/Y 放置，请取消勾选。";
+        Full(footerAvoid);
+        void AddField(string label, TextBox editor)
+        {
+            AutomationProperties.SetName(editor, "页脚" + label);
+            Add(grid, label, editor);
+        }
+        AddField("X / mm", footerX);
+        AddField("Y / mm", footerY);
+        AddField("字高 / mm", footerHeight);
+        AddField("最大宽度 / mm", footerWidth);
+        void Fill(SheetFooterOptions options)
+        {
+            footerVisible.IsChecked = options.Visible;
+            footerAvoid.IsChecked = options.AvoidFrameText;
+            footerX.Text = options.X.ToString(CultureInfo.InvariantCulture);
+            footerY.Text = options.Y.ToString(CultureInfo.InvariantCulture);
+            footerHeight.Text = options.TextHeight.ToString(CultureInfo.InvariantCulture);
+            footerWidth.Text = options.MaxWidth.ToString(CultureInfo.InvariantCulture);
+        }
+        var reset = DesktopChrome.Button("恢复页脚默认值");
+        reset.HorizontalAlignment = HorizontalAlignment.Left;
+        reset.Margin = new(0, 5, 0, 0);
+        reset.Click += (_, _) => Fill(new());
+        Full(reset);
+        Fill(initial.EffectiveSheetFooter);
+        return grid;
+    }
+
     void PreviewAppearance(object sender, SelectionChangedEventArgs e)
     {
         if (appearance.SelectedItem != null && theme.SelectedItem != null)
@@ -198,6 +254,8 @@ internal sealed class SettingsWindow : Window
         try
         {
             RememberTitles();var value=initial with{TemplatePath=template.Text,FontDirectory=fonts.Text,DimensionStyleName=Convert.ToString(styles.SelectedItem)??"_5",HiddenLineScale=Number(hidden,"隐藏线比例"),ViewGap=Number(viewGap,"视图间距"),FrameMargin=Number(margin,"图框留白"),SheetGap=Number(sheetGap,"图纸间距"),IncludeFrame=frame.IsChecked==true,TitleBlockAttributes=new(titleValues,StringComparer.OrdinalIgnoreCase)};
+            value = value with { SheetFooter = new SheetFooterOptions(footerVisible.IsChecked == true,
+                Number(footerX, "页脚 X"), Number(footerY, "页脚 Y"), Number(footerHeight, "页脚字高"), Number(footerWidth, "页脚最大宽度"), footerAvoid.IsChecked == true) };
             _ = DrawingResources.Load(value);
             // A theme preview must not invalidate an up-to-date drawing or materialize untouched title fields.
             var previous = initial.TitleBlockAttributes ?? [];

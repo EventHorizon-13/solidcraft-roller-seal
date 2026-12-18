@@ -772,21 +772,47 @@ internal static partial class MachiningDxf
                 }
             }
         }
-        public void DrawFooter(double sheetY, double width, double height, string fileName, int number, int count)
+        (double X, double Y, double Height, double Width)? footerPlacement;
+        (double X, double Y, double Height, double Width) FooterPlacement(double width, double height)
         {
+            // Every page handled by this writer shares one unscaled frame.
+            if (footerPlacement is { } cached) return cached;
+            var settings = Options.EffectiveSheetFooter;
+            double inset = Resources.Frame == null && Options.IncludeFrame ? 20 : 0;
+            double insideWidth = width - 2 * inset, insideHeight = height - 2 * inset;
+            double unit = Math.Min(insideWidth / 285, insideHeight / 198);
+            double x = inset + settings.X * unit;
+            double y = inset + settings.Y * unit;
+            double size = settings.TextHeight * unit;
+            double limit = Math.Min(settings.MaxWidth * unit, insideWidth - (settings.X + 2) * unit);
+            if (settings.AvoidFrameText && Resources.Frame is FrameSource frame)
+            {
+                double top = frame.FooterTextTop(frame.Boundary.MinX + x - unit, frame.Boundary.MinX + x + limit + unit);
+                // The gap is additional to the actual template text bound, not a fixed guessed copyright height.
+                y = Math.Max(y, top - frame.Boundary.MinY + 2 * unit);
+            }
+            var placement = (x, y, size, limit);
+            footerPlacement = placement;
+            return placement;
+        }
+
+        public double ContentBottom(double width, double height)
+        {
+            double frameTop = Resources.Frame is FrameSource frame ? frame.TitleTop - frame.Boundary.MinY : 135;
+            if (!Options.EffectiveSheetFooter.Visible || !Options.EffectiveSheetFooter.AvoidFrameText) return frameTop;
+            var footer = FooterPlacement(width, height);
+            return Math.Max(frameTop, footer.Y + 1.3 * footer.Height);
+        }
+
+        public void DrawFooter(double sheetY, double factor, double width, double height, string fileName, int number, int count)
+        {
+            if (!Options.EffectiveSheetFooter.Visible) return;
             string stem = Path.GetFileNameWithoutExtension(fileName);
             string text = count == 1 ? stem : $"{stem}  第{number}页 共{count}页";
-            // RefracDraft's A4 baseline is (9,19) mm. Imported frames start
-            // at the inner border, 6 mm in from the paper edge. The left
-            // copyright strip ends about 10 mm above that border.
-            bool custom = Resources.Frame != null;
-            double unit = custom ? Math.Min(width / 285, height / 198) : Math.Min(width / 297, height / 210);
-            double size = 2.4 * unit;
-            // The built-in frame has a centered part title instead of a
-            // right-hand table. Leave the whole center clear on that sheet.
-            double limit = Math.Min(154 * unit, width * (custom ? .54 : .40));
-            double widthFactor = Math.Min(1, limit / (text.Length * size * 1.39));
-            var point = new Point2((custom ? 3 : 9) * unit, sheetY + (custom ? 13 : 19) * unit);
+            var layout = FooterPlacement(width, height);
+            double size = layout.Height * factor;
+            double widthFactor = Math.Min(1, layout.Width / (text.Length * layout.Height * 1.39));
+            var point = new Point2(layout.X * factor, sheetY + layout.Y * factor);
             if (preview != null)
             {
                 preview.Add(new PreviewFooter(text, point, size, widthFactor));
