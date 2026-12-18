@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows.Automation;
 using System.IO;
 using System.Windows;
@@ -273,52 +272,6 @@ internal static class DesktopSmoke
         VerifyMain(new ThemePalette("prussian", dark: true));
         if (screenshot != null) Capture(window, Path.ChangeExtension(screenshot, "prussian.png"));
         await Edit(original.Appearance, original.theme, save: true);
-    }
-
-    static async Task VerifyFooterSettings(MainWindow window)
-    {
-        var initial = DesktopSettings.Load().drawing.EffectiveSheetFooter;
-        var open = (Button)window.FindName("titleSettings");
-        async Task Edit(SheetFooterOptions expected, bool reset, bool save)
-        {
-            var interaction = window.Dispatcher.InvokeAsync(() =>
-            {
-                var dialog = window.OwnedWindows.OfType<SettingsWindow>().Single();
-                try
-                {
-                    dialog.Tabs.SelectedIndex = 3;
-                    dialog.UpdateLayout();
-                    TextBox Field(string name) => All(dialog).OfType<TextBox>()
-                        .Single(t => AutomationProperties.GetName(t) == "页脚" + name && t.IsVisible);
-                    Button Action(string text) => All(dialog).OfType<Button>().Single(v => Equals(v.Content, text));
-                    var x = Field("X / mm");
-                    var y = Field("Y / mm");
-                    var height = Field("字高 / mm");
-                    var width = Field("最大宽度 / mm");
-                    if (x.Text != expected.X.ToString(CultureInfo.InvariantCulture) ||
-                        y.Text != expected.Y.ToString(CultureInfo.InvariantCulture) ||
-                        height.Text != expected.TextHeight.ToString(CultureInfo.InvariantCulture) ||
-                        width.Text != expected.MaxWidth.ToString(CultureInfo.InvariantCulture))
-                        throw new InvalidOperationException("重新打开标题栏属性后，页脚位置未保留。");
-                    if (reset) Action("恢复页脚默认值").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    else { x.Text = "22"; y.Text = "32"; height.Text = "3"; width.Text = "60"; }
-                    if (save) Action("保存").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                }
-                finally { if (dialog.IsVisible) dialog.Close(); }
-            }, DispatcherPriority.ApplicationIdle);
-            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await interaction;
-        }
-        var moved = initial with { X = 22, Y = 32, TextHeight = 3, MaxWidth = 60 };
-        await Edit(initial, reset: false, save: true);
-        if (DesktopSettings.Load().drawing.EffectiveSheetFooter != moved)
-            throw new InvalidOperationException("标题栏属性没有保存自定义页脚位置。");
-        await Edit(moved, reset: true, save: false);
-        if (DesktopSettings.Load().drawing.EffectiveSheetFooter != moved)
-            throw new InvalidOperationException("取消设置时不应覆盖已保存的页脚位置。");
-        await Edit(moved, reset: true, save: true);
-        if (DesktopSettings.Load().drawing.EffectiveSheetFooter != new SheetFooterOptions())
-            throw new InvalidOperationException("未能恢复默认页脚设置。");
     }
 
     static async Task VerifyCutGuide(MachiningWindow editor, DataGrid grid, string? screenshot)
@@ -694,6 +647,8 @@ internal static class DesktopSmoke
                 for(int tab=0;tab<dialog.Tabs.Items.Count;tab++)
                 {
                     dialog.Tabs.SelectedIndex=tab;await Settle(dialog);VerifyContrast(dialog);VerifySelectedTab(dialog,tab);
+                    if (tab == 3 && All(dialog).OfType<TextBox>().Any(t => AutomationProperties.GetName(t).StartsWith("页脚", StringComparison.Ordinal)))
+                        throw new InvalidOperationException("固定页脚位置不应再显示旧坐标设置。");
                     string suffix=(mode==AppearanceMode.Dark?"dark.":"")+(tab==0?"":$"tab{tab}.")+"png";
                     Capture(dialog,Path.ChangeExtension(settings,suffix));
                 }
@@ -704,7 +659,6 @@ internal static class DesktopSmoke
         {
             window.Width=window.MinWidth;window.Height=window.MinHeight;DesktopApp.SetAppearance(AppearanceMode.Light);await Settle(window);window.VerifyUi();VerifyContrast(window);VerifyCompactWorkspace(window);Capture(window,minimum);
         }
-        await VerifyFooterSettings(window);
         double testWidth=Math.Clamp(window.MinWidth+80,window.MinWidth,Math.Max(window.MinWidth,SystemParameters.WorkArea.Width));
         double testHeight=Math.Clamp(window.MinHeight+60,window.MinHeight,Math.Max(window.MinHeight,SystemParameters.WorkArea.Height));
         window.Width=testWidth;window.Height=testHeight;await Settle(window);window.SaveSettings();
@@ -715,7 +669,7 @@ internal static class DesktopSmoke
         if(Math.Abs(reopened.Width-testWidth)>1||Math.Abs(reopened.Height-testHeight)>1)
             throw new InvalidOperationException("主窗口未恢复上次尺寸。");
         window.Width=originalWidth;window.Height=originalHeight;await Settle(window);window.SaveSettings();
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-success.txt"),"PASS: six-row data; WPS-style fill series/copy; bulk column editing; checkbox-header select-all; ten theme choices, live preview, save/reopen, cancel, legacy settings, contrast resources; selected-cell outline and fill handle; selected settings-tab background and indicator; themed update prompt; aligned About dialog; embedded left workspace task log; main/settings/about/update prompt and minimum size; responsive machining layout and preview zoom/fullscreen; footer editing, cancel and reset; window size save/restore.");
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"smoke-success.txt"),"PASS: six-row data; WPS-style fill series/copy; bulk column editing; checkbox-header select-all; ten theme choices, live preview, save/reopen, cancel, legacy settings, contrast resources; selected-cell outline and fill handle; selected settings-tab background and indicator; themed update prompt; aligned About dialog; embedded left workspace task log; main/settings/about/update prompt and minimum size; responsive machining layout and preview zoom/fullscreen; window size save/restore.");
         window.Close();
     }
 }

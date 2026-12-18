@@ -4,17 +4,6 @@ using netDxf.Tables;
 
 namespace SolidCraftCsvTool;
 
-public sealed record SheetFooterOptions(bool Visible = true, double X = 9, double Y = 19, double TextHeight = 2.4, double MaxWidth = 154, bool AvoidFrameText = true)
-{
-    internal void Validate()
-    {
-        if (!double.IsFinite(X) || !double.IsFinite(Y) || X < 0 || X > 280 || Y < 0 ||
-            !double.IsFinite(TextHeight) || TextHeight is < 0.5 or > 20 || Y + TextHeight > 195 ||
-            !double.IsFinite(MaxWidth) || MaxWidth is < 5 or > 285)
-            throw new InvalidDataException("文件名和页码的位置或尺寸超出有效范围。X 为 0～280 mm，Y 不小于 0，字高为 0.5～20 mm，Y + 字高不超过 195 mm，最大宽度为 5～285 mm。");
-    }
-}
-
 public sealed record DrawingOptions
 {
     public bool OverwriteOutput { get; init; }
@@ -30,12 +19,9 @@ public sealed record DrawingOptions
     public bool IncludeFrame { get; init; } = true;
     // Empty values keep the template's text; absent/empty TITLE keeps the per-part automatic name.
     public Dictionary<string, string> TitleBlockAttributes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
-    public SheetFooterOptions SheetFooter { get; init; } = new();
-    internal SheetFooterOptions EffectiveSheetFooter => SheetFooter ?? new();
     public void Validate()
     {
         _=ResolvedFileName;
-        EffectiveSheetFooter.Validate();
         if (!double.IsFinite(HiddenLineScale) || HiddenLineScale < 0.05 || HiddenLineScale > 100 ||
             !double.IsFinite(ViewGap) || ViewGap < 10 || ViewGap > 5000 ||
             !double.IsFinite(FrameMargin) || FrameMargin < 10 || FrameMargin > 1000 ||
@@ -48,64 +34,7 @@ public sealed record DrawingOptions
     }
 }
 
-internal sealed record FrameSource(Box2 Boundary, double TitleTop, IReadOnlyList<Insert> Components)
-{
-    // Find the upper edge of printed text in the bottom band that can occupy
-    // the footer's horizontal lane. Exclude title cells to the right of that lane.
-    internal double FooterTextTop(double left, double right)
-    {
-        double top = Boundary.MinY;
-        void Include(string? value, Vector3 position, double width, double minY, double maxY, int anchor, double angle)
-        {
-            if (string.IsNullOrWhiteSpace(value)) return;
-            double x = -width * anchor / 2;
-            double yaw = angle * Math.PI / 180, cos = Math.Cos(yaw), sin = Math.Sin(yaw);
-            var box = DrawingResources.BoundsOf(from dx in new[] { x, x + width }
-                from dy in new[] { minY, maxY }
-                select new Point2(position.X + dx * cos - dy * sin, position.Y + dx * sin + dy * cos));
-            if (box.MaxX > left && box.MinX < right && box.MaxY >= Boundary.MinY && box.MinY <= TitleTop)
-                top = Math.Max(top, box.MaxY);
-        }
-        void Single(string? value, Vector3 position, double height, double widthFactor, TextAlignment alignment, double rotation)
-        {
-            string kind = alignment.ToString();
-            int anchor = kind.EndsWith("Right", StringComparison.Ordinal) ? 2 :
-                kind.EndsWith("Center", StringComparison.Ordinal) || alignment == TextAlignment.Middle ? 1 : 0;
-            double offset = kind.StartsWith("Top", StringComparison.Ordinal) ? -height :
-                kind.StartsWith("Middle", StringComparison.Ordinal) ? -height / 2 : 0;
-            Include(value, position, (value?.Length ?? 0) * height * widthFactor * 1.39,
-                offset - height * .25, offset + height * 1.25, anchor, rotation);
-        }
-        void Visit(Insert insert, int depth)
-        {
-            if (depth > 8 || !insert.IsVisible || !insert.Layer.IsVisible || insert.Layer.IsFrozen) return;
-            foreach (var a in insert.Attributes.Where(a => a.IsVisible && a.Layer.IsVisible && !a.Layer.IsFrozen))
-                Single(Convert.ToString(a.Value), a.Position, a.Height, a.WidthFactor, a.Alignment, a.Rotation);
-            foreach (var entity in insert.Explode().Where(e => e.IsVisible && e.Layer.IsVisible && !e.Layer.IsFrozen))
-            {
-                switch (entity)
-                {
-                    case Insert child: Visit(child, depth + 1); break;
-                    case Text t: Single(t.Value, t.Position, t.Height, t.WidthFactor, t.Alignment, t.Rotation); break;
-                    case MText m:
-                        string value = m.PlainText();
-                        double available = m.RectangleWidth;
-                        var lines = value.Replace("\r", "").Split('\n');
-                        double estimate = lines.Max(l => l.Length * m.Height * 1.39);
-                        int count = lines.Sum(l => available > 0 ? Math.Max(1, (int)Math.Ceiling(l.Length * m.Height * 1.39 / available)) : 1);
-                        double stacked = m.Height * (1 + Math.Max(0, count - 1) * 1.67 * m.LineSpacingFactor);
-                        int align = (int)m.AttachmentPoint - 1;
-                        double y = stacked * (align / 3 - 2) / 2;
-                        Include(value, m.Position, available > 0 ? available : estimate,
-                            y - .3 * m.Height, y + stacked + .3 * m.Height, align % 3, m.Rotation);
-                        break;
-                }
-            }
-        }
-        foreach (var insert in Components) Visit(insert, 0);
-        return top;
-    }
-}
+internal sealed record FrameSource(Box2 Boundary, double TitleTop, IReadOnlyList<Insert> Components);
 internal sealed record DrawingResources(DimensionStyle Style, FrameSource? Frame)
 {
     public static IReadOnlyList<KeyValuePair<string, string>> TitleFields(DrawingOptions options)
@@ -161,15 +90,18 @@ internal sealed record DrawingResources(DimensionStyle Style, FrameSource? Frame
     // Keep these candidates; the geometry and title-band checks still select the frame.
     static bool IsNonDrawingBlock(string name)=>name.StartsWith('*')&&!name.StartsWith("*U",StringComparison.OrdinalIgnoreCase);
 
+    static bool IsPlotted(EntityObject item) => item.IsVisible && item.Layer.IsVisible && !item.Layer.IsFrozen &&
+        item.Layer.Plot && !item.Layer.Name.Equals("DEFPOINTS", StringComparison.OrdinalIgnoreCase);
+
     static FrameSource? FindFrame(DxfDocument template)
     {
         var candidates = new List<(Insert Insert, Box2 Bounds)>();
         foreach (Insert insert in template.Entities.Inserts)
         {
-            if (IsNonDrawingBlock(insert.Block.Name) || Math.Abs(insert.Rotation) > 0.001 || insert.Scale.X <= 0 || insert.Scale.Y <= 0) continue;
+            if (!IsPlotted(insert) || IsNonDrawingBlock(insert.Block.Name) || Math.Abs(insert.Rotation) > 0.001 || insert.Scale.X <= 0 || insert.Scale.Y <= 0) continue;
             foreach (Polyline2D poly in insert.Block.Entities.OfType<Polyline2D>())
             {
-                if (!poly.IsClosed || poly.Vertexes.Count != 4 || poly.Vertexes.Any(v => Math.Abs(v.Bulge) > 1e-8)) continue;
+                if (!IsPlotted(poly) || !poly.IsClosed || poly.Vertexes.Count != 4 || poly.Vertexes.Any(v => Math.Abs(v.Bulge) > 1e-8)) continue;
                 var points = poly.Vertexes.Select(v => new Point2(v.Position.X, v.Position.Y)).ToArray();
                 var local = BoundsOf(points);
                 if (local.Width < 1 || local.Height < 1 || points.Any(p =>
@@ -189,7 +121,7 @@ internal sealed record DrawingResources(DimensionStyle Style, FrameSource? Frame
         double titleTop = border.MinY + border.Height*.15;
         foreach (Insert insert in template.Entities.Inserts)
         {
-            if (ReferenceEquals(insert,selected.Insert) || IsNonDrawingBlock(insert.Block.Name) || Math.Abs(insert.Rotation) > .001) continue;
+            if (ReferenceEquals(insert,selected.Insert) || !IsPlotted(insert) || IsNonDrawingBlock(insert.Block.Name) || Math.Abs(insert.Rotation) > .001) continue;
             Box2? b = EntityBounds(insert);
             if (b == null || b.Width < border.Width*.2 || b.Height > border.Height*.3) continue;
             if (b.MinX >= border.MinX-1 && b.MaxX <= border.MaxX+1 && b.MinY >= border.MinY-1 && b.MaxY <= border.MinY+border.Height*.3)
