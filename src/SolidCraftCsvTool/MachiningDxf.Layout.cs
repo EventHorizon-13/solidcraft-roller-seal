@@ -322,7 +322,7 @@ internal static partial class MachiningDxf
             double width = frame?.Boundary.Width ?? 1190, height = frame?.Boundary.Height ?? 849;
             // The built-in border is inset 20 mm, with its title line at 135.
             double inset = frame == null ? 20 : 0;
-            double bottom = writer.ContentBottom(width, height);
+            double bottom = frame == null ? 135 : frame.TitleTop - frame.Boundary.MinY;
             double usableX = width - 2 * inset, usableY = height - inset - bottom;
             double margin = writer.Options.FrameMargin, gap = writer.Options.ViewGap;
             if (usableX <= 2 * margin || usableY <= 2 * margin)
@@ -354,7 +354,7 @@ internal static partial class MachiningDxf
     {
         var frame = writer.Resources.Frame;
         double width = frame?.Boundary.Width ?? 1190, height = frame?.Boundary.Height ?? 849;
-        double bottom = writer.ContentBottom(width, height);
+        double bottom = frame == null ? 135 : frame.TitleTop - frame.Boundary.MinY;
         double inset = frame == null ? 20 : 0;
         var scene = PlanPage(writer,page).Arrange(writer,out double factor);
         double sheetWidth = width*factor, sheetHeight = height*factor;

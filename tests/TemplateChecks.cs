@@ -47,8 +47,8 @@ internal static class TemplateChecks
             double scale = frame.Scale.X;
             return pair.text.Value==$"template-sample  第{pair.i+1}页 共2页" &&
                 pair.text.Alignment==TextAlignment.BaselineLeft && pair.text.Style.Name=="SC_TITLE" &&
-                Math.Abs((pair.text.Position.X-frame.Position.X)/scale - 9*1000.0/285)<.01 &&
-                Math.Abs((pair.text.Position.Y-frame.Position.Y)/scale - 19*1000.0/285)<.01;
+                Math.Abs((pair.text.Position.X-frame.Position.X)/scale - 3*1000.0/285)<.01 &&
+                Math.Abs((pair.text.Position.Y-frame.Position.Y)/scale - 14*1000.0/285)<.01;
         }), "Each A4 footer must stay above the copyright strip and track its own frame");
         var pdfOptions = options with { OutputFileName = "辊密封.修订2.DXF" };
         string staged = Path.Combine(directory, "pdf-page-0002.dxf");
@@ -69,69 +69,40 @@ internal static class TemplateChecks
         Check(longText.Value==longName+"  第3页 共3页" && longText.WidthFactor<1 &&
             longText.Position.X + longText.Value.Length*longText.Height*1.39*longText.WidthFactor < 700*frameInserts[0].Scale.X,
             "A long filename must fit to the left of the title block without truncation");
-        var legacyFooter = System.Text.Json.JsonSerializer.Deserialize<DrawingOptions>("{}")!.EffectiveSheetFooter;
-        Check(legacyFooter == new SheetFooterOptions(), "Older settings must load the new offset automatically");
-        var placement = new SheetFooterOptions(X: 22, Y: 32, TextHeight: 3, MaxWidth: 60);
-        var moved = pdfOptions with { SheetFooter = placement };
-        moved = System.Text.Json.JsonSerializer.Deserialize<DrawingOptions>(System.Text.Json.JsonSerializer.Serialize(moved))!;
-        Check(moved.EffectiveSheetFooter == placement, "Customized footer must survive settings round trip");
-        MachiningDxf.WritePdfPage(staged, page, moved, pdfOptions.ResolvedFileName, 2, 3);
-        var movedPdf = DxfDocument.Load(staged).Entities.Texts.Single(t=>t.Layer.Name=="FOOTER");
-        var movedPreview = MachiningDxf.CreatePreview(page, moved, 2, 3).Marks.OfType<PreviewFooter>().Single();
-        var movedCombinedPath = Path.Combine(directory, "moved-footer.dxf");
-        MachiningDxf.WriteCombined(movedCombinedPath, [page, page], moved);
-        var combined = DxfDocument.Load(movedCombinedPath);
-        var combinedFrames = combined.Entities.Inserts.Where(i=>i.Block.Name=="SYNTHETIC_FRAME").OrderByDescending(i=>i.Position.Y).ToArray();
-        var movedLabels = combined.Entities.Texts.Where(t=>t.Layer.Name=="FOOTER").OrderByDescending(t=>t.Position.Y).ToArray();
-        var pageTwoFrame = combinedFrames[1];
-        Check(movedLabels.Length == 2 && movedLabels[1].Value == "moved-footer  第2页 共2页" &&
-            Math.Abs(movedLabels[1].Position.X-pageTwoFrame.Position.X-movedPreview.Position.X)<.01 &&
-            Math.Abs(movedLabels[1].Position.Y-pageTwoFrame.Position.Y-movedPreview.Position.Y)<.01 &&
-            Math.Abs(movedPdf.Position.X-movedPreview.Position.X)<.01 && Math.Abs(movedPdf.Position.Y-movedPreview.Position.Y)<.01 &&
-            Math.Abs(movedPdf.Height-movedPreview.Height)<.01 && Math.Abs(movedPdf.WidthFactor-movedPreview.WidthFactor)<.01,
-            "Custom XY and size must stay consistent across the preview, PDF input and each DXF sheet");
-        double paperUnit = pageTwoFrame.Scale.X * 1000 / 285;
-        Check(Math.Abs(movedPreview.Position.X - placement.X * paperUnit)<.01 &&
-            Math.Abs(movedPreview.Position.Y - placement.Y * paperUnit)<.01 &&
-            Math.Abs(movedPreview.Height - placement.TextHeight * paperUnit)<.01 &&
-            movedPdf.Value.Length * movedPdf.Height * 1.39 * movedPdf.WidthFactor <= placement.MaxWidth * paperUnit + .01,
-            "Controls must use millimeters on the A4 frame, including the maximum width");
-
-        var hidden = moved with { SheetFooter = placement with { Visible = false } };
-        MachiningDxf.WritePdfPage(staged, page, hidden, pdfOptions.ResolvedFileName, 2, 3);
-        Check(!DxfDocument.Load(staged).Entities.Texts.Any(t=>t.Layer.Name=="FOOTER") &&
-            !MachiningDxf.CreatePreview(page, hidden, 2, 3).Marks.OfType<PreviewFooter>().Any(),
-            "Disabling the footer must hide it without changing title attributes");
-        var unframed = moved with { IncludeFrame = false };
-        var unframedPreview = MachiningDxf.CreatePreview(page, unframed).Marks.OfType<PreviewFooter>().Single();
-        Check(Math.Abs(unframedPreview.Position.X / unframedPreview.Position.Y - placement.X / placement.Y)<.001,
-            "Without a frame the paper corner must be the footer origin");
-        bool invalidFooter = false;
-        try { (moved with { SheetFooter = placement with { Y = 197 } }).Validate(); }
-        catch (InvalidDataException) { invalidFooter = true; }
-        Check(invalidFooter, "Do not silently render a footer past the paper edge");
-        // Taller left-side copyright block than the original fixed placement can handle.
-        // Include a nested multi-line note and test both automatic avoidance and exact manual placement.
+        // Screenshot-style frame: a non-printing paper outline surrounds the
+        // plotted border; the left copyright area is 36 model units high.
+        var guide = new Polyline2D(new Vector2[] {new(-22, -22),new(1022, -22),new(1022, 722),new(-22, 722)},true)
+            { Layer = new netDxf.Tables.Layer("PAPER_GUIDE") { Plot = false } };
+        border.Entities.Add(guide);
         var copyright = new Block("COPYRIGHT_NOTE");
-        copyright.Entities.Add(new MText("Copyright test: first line\\PSecond line", new Vector3(0,90,0), 7, 400));
-        border.Entities.Add(new Insert(copyright, new Vector3(15,0,0)));
+        copyright.Entities.Add(new Line(new Vector3(0,36,0),new Vector3(570,36,0)));
+        copyright.Entities.Add(new Text("版权说明示例：第一行",new Vector3(3,24,0),8));
+        copyright.Entities.Add(new Text("版权说明示例：第二行",new Vector3(3,7,0),8));
+        border.Entities.Add(new Insert(copyright, Vector3.Zero));
         string copyrightTemplate = Path.Combine(directory,"copyright-template.dxf");
         source.Save(copyrightTemplate);
         Dxf2010Compatibility.NormalizeRasterOwner(copyrightTemplate);
-        var avoids = options with { TemplatePath = copyrightTemplate, OutputFileName = "Footer-check" };
-        var exact = avoids with { SheetFooter = new SheetFooterOptions(AvoidFrameText: false) };
-        var safeMark = MachiningDxf.CreatePreview(page,avoids).Marks.OfType<PreviewFooter>().Single();
-        var exactMark = MachiningDxf.CreatePreview(page,exact).Marks.OfType<PreviewFooter>().Single();
-        var safeOutput = Path.Combine(directory, "copyright-footer-safe.dxf");
-        var exactOutput = Path.Combine(directory, "copyright-footer-exact.dxf");
-        MachiningDxf.WritePdfPage(safeOutput,page,avoids,avoids.ResolvedFileName,1,1);
-        MachiningDxf.WritePdfPage(exactOutput,page,exact,exact.ResolvedFileName,1,1);
-        var safeSheet = DxfDocument.Load(safeOutput);
-        double safeScale = safeSheet.Entities.Inserts.Single(i=>i.Block.Name=="SYNTHETIC_FRAME").Scale.Y;
-        var safeDxf = safeSheet.Entities.Texts.Single(t=>t.Layer.Name=="FOOTER");
-        Check(Math.Abs(safeDxf.Position.Y-safeMark.Position.Y)<.01 && safeMark.Position.Y/safeScale > 95 &&
-            exactMark.Position.Y/safeScale < 70 && Math.Abs(safeMark.Position.X-exactMark.Position.X)<.01,
-            "The default footer must clear real nested frame text; opting out must honor exact XY");
+        var fixedOptions = System.Text.Json.JsonSerializer.Deserialize<DrawingOptions>(
+            """{"SheetFooter":{"Visible":false,"X":9,"Y":5,"TextHeight":12,"MaxWidth":40,"AvoidFrameText":true}}""")!
+            with { TemplatePath = copyrightTemplate, OutputFileName = "辊密封_1218_验收" };
+        Check(Math.Abs(DrawingResources.Load(fixedOptions).Frame!.Boundary.Width - 1000) < .01,
+            "A larger non-plotted outline must not become the footer's frame origin");
+        var fixedMark = MachiningDxf.CreatePreview(page,fixedOptions,2,3).Marks.OfType<PreviewFooter>().Single();
+        var fixedOutput = Path.Combine(directory, "copyright-footer-fixed.dxf");
+        MachiningDxf.WritePdfPage(fixedOutput,page,fixedOptions,fixedOptions.ResolvedFileName,2,3);
+        var fixedSheet = DxfDocument.Load(fixedOutput);
+        double fixedScale = fixedSheet.Entities.Inserts.Single(i=>i.Block.Name=="SYNTHETIC_FRAME").Scale.Y;
+        var fixedFooter = fixedSheet.Entities.Texts.Single(t=>t.Layer.Name=="FOOTER");
+        Check(fixedFooter.Value == "辊密封_1218_验收  第2页 共3页" && fixedMark.Text == fixedFooter.Value &&
+            Math.Abs(fixedFooter.Position.X/fixedScale - 3*1000.0/285) < .01 &&
+            Math.Abs(fixedFooter.Position.Y/fixedScale - 14*1000.0/285) < .01 &&
+            Math.Abs(fixedFooter.Height/fixedScale - 2.4*1000.0/285) < .01 &&
+            Math.Abs(fixedFooter.Position.Y-fixedMark.Position.Y) < .01 &&
+            fixedFooter.Position.Y-36*fixedScale > 2*1000.0/285*fixedScale,
+            "Ignore saved custom/hidden/auto settings; put the footer in the visible left strip just above the copyright divider");
+        var unframed = MachiningDxf.CreatePreview(page,fixedOptions with { IncludeFrame = false }).Marks.OfType<PreviewFooter>().Single();
+        Check(Math.Abs(unframed.Position.X/unframed.Position.Y-3.0/14) < .001,
+            "Without a frame, the fixed footer starts from the paper corner");
         var configured=options with{TitleBlockAttributes=new(){["material"]="陶瓷纤维",["DESIGNER"]="设计甲",["DATE"]="",["项目"]="辊密封项目"}};
         string json=System.Text.Json.JsonSerializer.Serialize(configured);
         configured=System.Text.Json.JsonSerializer.Deserialize<DrawingOptions>(json)??throw new Exception("Settings round trip failed");
