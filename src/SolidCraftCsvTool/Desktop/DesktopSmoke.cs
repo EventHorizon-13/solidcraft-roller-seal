@@ -545,6 +545,27 @@ internal static class DesktopSmoke
         }
     }
 
+    static string WriteTitleRegressionFixture()
+    {
+        var source = new netDxf.DxfDocument(netDxf.Header.DxfVersion.AutoCad2010);
+        source.DimensionStyles.Add(DrawingResources.DefaultStyle());
+        var guide = new netDxf.Tables.Layer("PAPER_GUIDE") { Plot = false };
+        netDxf.Entities.Polyline2D Rectangle(double x0, double y0, double x1, double y1) =>
+            new(new netDxf.Vector2[] { new(x0,y0), new(x1,y0), new(x1,y1), new(x0,y1) }, true);
+        var outer = Rectangle(-22, -22, 1022, 722);
+        outer.Layer = guide;
+        var frame = new netDxf.Blocks.Block("SMOKE_FRAME", [Rectangle(0, 0, 1000, 700), outer]);
+        var title = new netDxf.Blocks.Block("SMOKE_TITLE", [Rectangle(0, -10, 260, 90)]);
+        foreach (var (tag, value, y) in new[] { ("图名", "原图名", 20), ("图号", "原图号", 40), ("设计", "原设计", 60) })
+            title.AttributeDefinitions.Add(new netDxf.Entities.AttributeDefinition(tag)
+                { Value = value, Position = new(5, y, 0), Height = 5 });
+        source.Entities.Add(new netDxf.Entities.Insert(frame));
+        source.Entities.Add(new netDxf.Entities.Insert(title, new netDxf.Vector3(700, 0, 0)));
+        string path = Path.Combine(Path.GetTempPath(), $"roller-title-{Guid.NewGuid():N}.dxf");
+        source.Save(path);
+        return path;
+    }
+
     internal static async Task Run(MainWindow window,string[] args)
     {
         double originalWidth=window.Width,originalHeight=window.Height;
@@ -635,7 +656,12 @@ internal static class DesktopSmoke
         }
         if(Arg("--settings-screenshot") is string settings)
         {
-            var dialog=new SettingsWindow(new(),AppearanceMode.Automatic,true,false){Owner=window};dialog.Show();
+            var drawingTemplate = WriteTitleRegressionFixture();
+            var titleOptions = new DrawingOptions
+            {
+                TemplatePath = drawingTemplate, TitleBlockAttributes = new() { ["图号"] = "RS-TEST" }
+            };
+            var dialog=new SettingsWindow(titleOptions,AppearanceMode.Automatic,true,false){Owner=window};dialog.Show();
             await Settle(dialog);
             if(!dialog.OverwriteFiles||dialog.CombineStep||!All(dialog).OfType<CheckBox>().Any(v=>v.IsVisible&&Equals(v.Content,"覆盖文件"))||!All(dialog).OfType<CheckBox>().Any(v=>v.IsVisible&&Equals(v.Content,"合并 STEP")))
                 throw new InvalidOperationException("常规设置未正确加载导出选项。");
@@ -647,13 +673,21 @@ internal static class DesktopSmoke
                 for(int tab=0;tab<dialog.Tabs.Items.Count;tab++)
                 {
                     dialog.Tabs.SelectedIndex=tab;await Settle(dialog);VerifyContrast(dialog);VerifySelectedTab(dialog,tab);
-                    if (tab == 3 && All(dialog).OfType<TextBox>().Any(t => AutomationProperties.GetName(t).StartsWith("页脚", StringComparison.Ordinal)))
-                        throw new InvalidOperationException("固定页脚位置不应再显示旧坐标设置。");
+                    if (tab == 3)
+                    {
+                        var editors = All(dialog).OfType<TextBox>().Where(t=>t.IsVisible && t.IsEnabled).ToArray();
+                        if (!new[] { "图名", "图号", "设计" }.All(label =>
+                                All(dialog).OfType<TextBlock>().Any(t=>t.IsVisible && t.Text==label)) ||
+                            !editors.Any(t=>t.Text=="RS-TEST") ||
+                            editors.Any(t=>AutomationProperties.GetName(t).StartsWith("页脚", StringComparison.Ordinal)))
+                            throw new InvalidOperationException("标题栏属性必须显示原字段和已保存的图号，不显示旧页脚设置。");
+                    }
                     string suffix=(mode==AppearanceMode.Dark?"dark.":"")+(tab==0?"":$"tab{tab}.")+"png";
                     Capture(dialog,Path.ChangeExtension(settings,suffix));
                 }
             }
             dialog.Close();
+            File.Delete(drawingTemplate);
         }
         if(Arg("--minimum-screenshot") is string minimum)
         {

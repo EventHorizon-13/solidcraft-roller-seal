@@ -21,7 +21,8 @@ internal static class TemplateChecks
         nested.AttributeDefinitions.Add(new AttributeDefinition("TITLE"){Value="old nested title",Position=new(0,10,0),Height=5});
         title.Entities.Add(new Insert(nested,new Vector3(80,55,0)));
         source.Entities.Add(new Insert(border,new Vector3(1000,500,0)));
-        source.Entities.Add(new Insert(title,new Vector3(1700,520,0)));
+        var titleReference = new Insert(title,new Vector3(1700,520,0));
+        source.Entities.Add(titleReference);
         source.Entities.Add(new Text("DO_NOT_IMPORT_PART",new Vector3(1300,1000,0),10));
         string template=Path.Combine(directory,"synthetic-template.dxf");source.Save(template);Dxf2010Compatibility.NormalizeRasterOwner(template);
         var options=new DrawingOptions{TemplatePath=template,DimensionStyleName="_5",HiddenLineScale=2};
@@ -79,27 +80,49 @@ internal static class TemplateChecks
         copyright.Entities.Add(new Text("版权说明示例：第一行",new Vector3(3,24,0),8));
         copyright.Entities.Add(new Text("版权说明示例：第二行",new Vector3(3,7,0),8));
         border.Entities.Add(new Insert(copyright, Vector3.Zero));
+        // The approved title template can extend below the visible rectangle
+        // but remain inside the legacy frame; it must still be imported.
+        titleReference.Position = new Vector3(1700, 490, 0);
         string copyrightTemplate = Path.Combine(directory,"copyright-template.dxf");
         source.Save(copyrightTemplate);
         Dxf2010Compatibility.NormalizeRasterOwner(copyrightTemplate);
         var fixedOptions = System.Text.Json.JsonSerializer.Deserialize<DrawingOptions>(
             """{"SheetFooter":{"Visible":false,"X":9,"Y":5,"TextHeight":12,"MaxWidth":40,"AvoidFrameText":true}}""")!
             with { TemplatePath = copyrightTemplate, OutputFileName = "辊密封_1218_验收" };
-        Check(Math.Abs(DrawingResources.Load(fixedOptions).Frame!.Boundary.Width - 1000) < .01,
-            "A larger non-plotted outline must not become the footer's frame origin");
+        fixedOptions = fixedOptions with { TitleBlockAttributes = new() { ["DESIGNER"] = "设检ok" } };
+        var legacyFrame = DrawingResources.Load(fixedOptions).Frame!;
+        Check(Math.Abs(legacyFrame.Boundary.Width - 1044) < .01 && Math.Abs(legacyFrame.FooterBoundary.Width - 1000) < .01,
+            "Use the legacy frame for components and the plotted rectangle only for footer placement");
+        Check(DrawingResources.TitleFields(fixedOptions).Count == 5 &&
+            DrawingResources.TitleFields(fixedOptions).Any(f => f.Key == "DESIGNER" && f.Value == "原设计"),
+            "Title properties must include a title block below the plotted rectangle but inside the legacy frame");
         var fixedMark = MachiningDxf.CreatePreview(page,fixedOptions,2,3).Marks.OfType<PreviewFooter>().Single();
         var fixedOutput = Path.Combine(directory, "copyright-footer-fixed.dxf");
         MachiningDxf.WritePdfPage(fixedOutput,page,fixedOptions,fixedOptions.ResolvedFileName,2,3);
         var fixedSheet = DxfDocument.Load(fixedOutput);
         double fixedScale = fixedSheet.Entities.Inserts.Single(i=>i.Block.Name=="SYNTHETIC_FRAME").Scale.Y;
         var fixedFooter = fixedSheet.Entities.Texts.Single(t=>t.Layer.Name=="FOOTER");
+        var fixedTitle = fixedSheet.Entities.Inserts.Single(i=>i.Block.Name.StartsWith("SYNTHETIC_TITLE", StringComparison.Ordinal));
+        Check(Convert.ToString(fixedTitle.Attributes.Single(a=>a.Tag=="DESIGNER").Value) == "设检ok",
+            "The restored title block and saved title values must survive export");
+        var fixedFrame = fixedSheet.Entities.Inserts.Single(i=>i.Block.Name=="SYNTHETIC_FRAME");
         Check(fixedFooter.Value == "辊密封_1218_验收  第2页 共3页" && fixedMark.Text == fixedFooter.Value &&
-            Math.Abs(fixedFooter.Position.X/fixedScale - 3*1000.0/285) < .01 &&
-            Math.Abs(fixedFooter.Position.Y/fixedScale - 14*1000.0/285) < .01 &&
+            Math.Abs((fixedFooter.Position.X-fixedFrame.Position.X)/fixedScale - 3*1000.0/285) < .01 &&
+            Math.Abs((fixedFooter.Position.Y-fixedFrame.Position.Y)/fixedScale - 14*1000.0/285) < .01 &&
             Math.Abs(fixedFooter.Height/fixedScale - 2.4*1000.0/285) < .01 &&
             Math.Abs(fixedFooter.Position.Y-fixedMark.Position.Y) < .01 &&
-            fixedFooter.Position.Y-36*fixedScale > 2*1000.0/285*fixedScale,
+            fixedFooter.Position.Y-fixedFrame.Position.Y-36*fixedScale > 2*1000.0/285*fixedScale,
             "Ignore saved custom/hidden/auto settings; put the footer in the visible left strip just above the copyright divider");
+        titleReference.Layer = guide.Layer;
+        string legacyTitleTemplate = Path.Combine(directory,"legacy-nonplot-title.dxf");
+        source.Save(legacyTitleTemplate);
+        var legacyTitleOptions = fixedOptions with { TemplatePath = legacyTitleTemplate };
+        Check(DrawingResources.TitleFields(legacyTitleOptions).Any(f=>f.Key=="DESIGNER"),
+            "A title reference layer must not be filtered out of the settings fields");
+        MachiningDxf.WritePdfPage(fixedOutput,page,legacyTitleOptions,fixedOptions.ResolvedFileName,2,3);
+        Check(DxfDocument.Load(fixedOutput).Entities.Inserts.Any(i=>i.Block.Name.StartsWith("SYNTHETIC_TITLE", StringComparison.Ordinal)),
+            "Export must preserve the legacy non-plot title block reference without changing its layer flags");
+        MachiningDxf.WritePdfPage(fixedOutput,page,fixedOptions,fixedOptions.ResolvedFileName,2,3);
         var unframed = MachiningDxf.CreatePreview(page,fixedOptions with { IncludeFrame = false }).Marks.OfType<PreviewFooter>().Single();
         Check(Math.Abs(unframed.Position.X/unframed.Position.Y-3.0/14) < .001,
             "Without a frame, the fixed footer starts from the paper corner");
