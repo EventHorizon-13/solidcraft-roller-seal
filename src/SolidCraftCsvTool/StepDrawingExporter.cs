@@ -780,11 +780,18 @@ internal static partial class MachiningDxf
             // text baseline 14 mm above the plotted bottom edge. This is the
             // strip directly above the copyright rule on the standard frame.
             double inset = Resources.Frame == null && Options.IncludeFrame ? 20 : 0;
+            double x = inset, y = inset;
             double unit = Math.Min((width - 2 * inset) / 285, (height - 2 * inset) / 198);
+            if (Resources.Frame is FrameSource frame)
+            {
+                x = frame.FooterBoundary.MinX - frame.Boundary.MinX;
+                y = frame.FooterBoundary.MinY - frame.Boundary.MinY;
+                unit = Math.Min(frame.FooterBoundary.Width / 285, frame.FooterBoundary.Height / 198);
+            }
             double size = 2.4 * unit * factor;
             double limit = (Resources.Frame == null && Options.IncludeFrame ? 110 : 154) * unit * factor;
             double widthFactor = Math.Min(1, limit / (text.Length * size * 1.39));
-            var point = new Point2((inset + 3 * unit) * factor, sheetY + (inset + 14 * unit) * factor);
+            var point = new Point2((x + 3 * unit) * factor, sheetY + (y + 14 * unit) * factor);
             if (preview != null)
             {
                 preview.Add(new PreviewFooter(text, point, size, widthFactor));

@@ -34,7 +34,7 @@ public sealed record DrawingOptions
     }
 }
 
-internal sealed record FrameSource(Box2 Boundary, double TitleTop, IReadOnlyList<Insert> Components);
+internal sealed record FrameSource(Box2 Boundary, double TitleTop, IReadOnlyList<Insert> Components, Box2 FooterBoundary);
 internal sealed record DrawingResources(DimensionStyle Style, FrameSource? Frame)
 {
     public static IReadOnlyList<KeyValuePair<string, string>> TitleFields(DrawingOptions options)
@@ -95,13 +95,13 @@ internal sealed record DrawingResources(DimensionStyle Style, FrameSource? Frame
 
     static FrameSource? FindFrame(DxfDocument template)
     {
-        var candidates = new List<(Insert Insert, Box2 Bounds)>();
+        var candidates = new List<(Insert Insert, Box2 Bounds, bool Plotted)>();
         foreach (Insert insert in template.Entities.Inserts)
         {
-            if (!IsPlotted(insert) || IsNonDrawingBlock(insert.Block.Name) || Math.Abs(insert.Rotation) > 0.001 || insert.Scale.X <= 0 || insert.Scale.Y <= 0) continue;
+            if (IsNonDrawingBlock(insert.Block.Name) || Math.Abs(insert.Rotation) > 0.001 || insert.Scale.X <= 0 || insert.Scale.Y <= 0) continue;
             foreach (Polyline2D poly in insert.Block.Entities.OfType<Polyline2D>())
             {
-                if (!IsPlotted(poly) || !poly.IsClosed || poly.Vertexes.Count != 4 || poly.Vertexes.Any(v => Math.Abs(v.Bulge) > 1e-8)) continue;
+                if (!poly.IsClosed || poly.Vertexes.Count != 4 || poly.Vertexes.Any(v => Math.Abs(v.Bulge) > 1e-8)) continue;
                 var points = poly.Vertexes.Select(v => new Point2(v.Position.X, v.Position.Y)).ToArray();
                 var local = BoundsOf(points);
                 if (local.Width < 1 || local.Height < 1 || points.Any(p =>
@@ -111,7 +111,7 @@ internal sealed record DrawingResources(DimensionStyle Style, FrameSource? Frame
                     insert.Position.Y + (local.MinY-insert.Block.Origin.Y)*insert.Scale.Y,
                     insert.Position.X + (local.MaxX-insert.Block.Origin.X)*insert.Scale.X,
                     insert.Position.Y + (local.MaxY-insert.Block.Origin.Y)*insert.Scale.Y);
-                if (world.Width/world.Height is >= 1.1 and <= 2.1) candidates.Add((insert,world));
+                if (world.Width/world.Height is >= 1.1 and <= 2.1) candidates.Add((insert,world,IsPlotted(insert) && IsPlotted(poly)));
             }
         }
         var selected = candidates.OrderByDescending(c => c.Bounds.Width*c.Bounds.Height).FirstOrDefault();
@@ -121,13 +121,21 @@ internal sealed record DrawingResources(DimensionStyle Style, FrameSource? Frame
         double titleTop = border.MinY + border.Height*.15;
         foreach (Insert insert in template.Entities.Inserts)
         {
-            if (ReferenceEquals(insert,selected.Insert) || !IsPlotted(insert) || IsNonDrawingBlock(insert.Block.Name) || Math.Abs(insert.Rotation) > .001) continue;
+            if (ReferenceEquals(insert,selected.Insert) || IsNonDrawingBlock(insert.Block.Name) || Math.Abs(insert.Rotation) > .001) continue;
             Box2? b = EntityBounds(insert);
             if (b == null || b.Width < border.Width*.2 || b.Height > border.Height*.3) continue;
             if (b.MinX >= border.MinX-1 && b.MaxX <= border.MaxX+1 && b.MinY >= border.MinY-1 && b.MaxY <= border.MinY+border.Height*.3)
             { components.Add(insert); titleTop = Math.Max(titleTop,b.MaxY); }
         }
-        return new(border,titleTop,components);
+        // Preserve the legacy template/attribute selection and transforms.
+        // Use the plotted rectangle only for the footer and never for deciding
+        // which title inserts to include. Fall back when no plotted frame is tagged.
+        var printed = candidates.Where(c => c.Plotted && components.Contains(c.Insert) &&
+                c.Bounds.Width >= border.Width * .8 && c.Bounds.Height >= border.Height * .8 &&
+                c.Bounds.MinX >= border.MinX - .01 && c.Bounds.MinY >= border.MinY - .01 &&
+                c.Bounds.MaxX <= border.MaxX + .01 && c.Bounds.MaxY <= border.MaxY + .01)
+            .OrderByDescending(c => c.Bounds.Width * c.Bounds.Height).FirstOrDefault();
+        return new(border,titleTop,components,printed.Insert == null ? border : printed.Bounds);
     }
 
     internal static Box2 BoundsOf(IEnumerable<Point2> points)
