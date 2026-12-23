@@ -7,6 +7,6 @@ internal static class BatchDrawingInputs
             Path.GetExtension(path).Equals(".stp",StringComparison.OrdinalIgnoreCase))
         .Where(path => !Path.GetFileNameWithoutExtension(path).Equals("辊密封_组合",StringComparison.OrdinalIgnoreCase))
         .Where(path=>!Path.GetFileName(path).Equals(combinedFileName,StringComparison.OrdinalIgnoreCase))
-        .Where(path=>!System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileNameWithoutExtension(path),@"^辊密封_\d{4}$"))
+        .Where(path=>!System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileNameWithoutExtension(path),@"^辊密封_\d{4}_?$"))
         .OrderBy(path => Path.GetFileName(path),StringComparer.OrdinalIgnoreCase).ToArray();
 }

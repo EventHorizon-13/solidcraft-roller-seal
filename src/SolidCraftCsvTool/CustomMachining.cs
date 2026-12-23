@@ -165,6 +165,17 @@ internal sealed class MachiningPlan
         int count;
         if (custom.RollerChain is { } chain)
         {
+            // A checked end half-hole has zero distance to the base end. The
+            // table permits omitting that zero if the remaining chain matches
+            // the stated hole count exactly; do not reinterpret its final
+            // center spacing as an ordinary end distance and lose the hole.
+            int declaredCenters=(int)Math.Floor(Get("孔数"))+(standardLeft||standardRight?1:0);
+            bool missingLeft=standardLeft&&chain.Length>0&&chain[0] is > 0;
+            bool missingRight=standardRight&&chain.Length>0&&chain[^1] is > 0;
+            int omitted=(missingLeft?1:0)+(missingRight?1:0);
+            if(omitted>0&&chain.Length+omitted==declaredCenters+1)
+                chain=[.. (missingLeft?new double?[]{0}:Array.Empty<double?>()),..chain,
+                       .. (missingRight?new double?[]{0}:Array.Empty<double?>())];
             if (chain.Length is < 2 or > 501)
                 throw new InvalidDataException("辊孔孔距链须包含两个端距，可设置 1 至 500 个辊孔。");
             count = chain.Length - 1;

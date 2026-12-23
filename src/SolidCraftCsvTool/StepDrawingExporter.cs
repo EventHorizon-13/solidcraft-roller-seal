@@ -20,6 +20,18 @@ internal sealed record DrawingJointSettings((double Width, double Depth)? Socket
 internal sealed record StepDrawingPage(string Name, Projection2 Front, Projection2 Top, Projection2 End, StepFeatureSet Features,
     CustomMachining? Machining = null, MachiningPlan? Plan = null, DrawingJointSettings? Joints = null);
 
+internal static class HiddenLinePattern
+{
+    // DXF's 6/3 dash sequence and preview's equivalent must end in a painted dash.
+    // Fit a whole number of gaps plus one dash to the *existing* geometric length.
+    internal static double Fit(double length, double dash, double gap, double preferredScale)
+    {
+        if (length <= 0 || length <= dash * preferredScale) return preferredScale;
+        double cycles = Math.Max(1, Math.Round((length / preferredScale - dash) / (dash + gap)));
+        return length / (cycles * (dash + gap) + dash);
+    }
+}
+
 public static class StepDrawingExporter
 {
 public static async Task RunAsync(IReadOnlyList<string> inputFiles, string outputFolder, int port,
@@ -714,7 +726,10 @@ internal static partial class MachiningDxf
             if(Distance(a,b)<0.00001)return;
             if(recording!=null){recording.Add((x,y)=>{SetOffset(x,y);Line(a,b,layer);},DrawingResources.BoundsOf([a,b]));return;}
             if (preview != null) { preview.Add(new PreviewPath([Move(a), Move(b)], false, layer)); return; }
-            Add(new netDxf.Entities.Line(World3(a),World3(b)),layer);
+            var line = new netDxf.Entities.Line(World3(a),World3(b));
+            Add(line,layer);
+            if(layer=="HIDDEN")
+                line.LinetypeScale=HiddenLinePattern.Fit(Distance(a,b),6,3,Options.HiddenLineScale);
         }
         public void Arc(Point2 center,double radius,double startDegrees,double endDegrees,string layer)
         {

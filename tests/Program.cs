@@ -6,6 +6,14 @@ using SolidCraftCsvTool;
 
 CustomMachiningChecks.CheckRollerChains();
 ThemeChecks.Run();
+foreach (double length in new[] { 13.0, 27.0, 45.0, 90.0, 105.0, 230.0 })
+{
+    double fitted=HiddenLinePattern.Fit(length,6,3,2);
+    double gaps=(length/fitted-6)/9;
+    if (Math.Abs(gaps-Math.Round(gaps))>1e-9 || gaps<1)
+        throw new Exception("Hidden-line end dash is not aligned to the geometric endpoint.");
+}
+Console.WriteLine("PASS: hidden-line endpoint dash alignment");
 
 if (args.Length == 4 && args[0] == "--custom-machining")
 {

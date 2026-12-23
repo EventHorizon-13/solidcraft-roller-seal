@@ -41,7 +41,7 @@ public partial class MainWindow : Window
         Height=RestoreDimension(settings.windowHeight,MinHeight,SystemParameters.WorkArea.Height,860);
         Title=AppBuildInfo.WindowTitle;
         output.Text=settings.output;
-        outputBase.Text=OutputNames.SharedBase(settings.outputBase ?? settings.dxfBase ?? settings.stepBase);
+        outputBase.Text=OutputNames.DefaultCustomBase(displayedStamp);
         outputBase.TextChanged += (_, _) => MarkInlinePreviewStale();
         Topmost=settings.topmost;
         foreach(string name in ModelRules.Columns)
@@ -250,15 +250,15 @@ public partial class MainWindow : Window
     void RefreshDefaultNames()
     {
         string now=OutputNames.Stamp;
-        if(outputBase.Text==OutputNames.DefaultCustomBase(displayedStamp))outputBase.Text=OutputNames.DefaultCustomBase(now);
+        string name=OutputNames.RefreshCustomBase(outputBase.Text,displayedStamp,now);
+        if(outputBase.Text!=name)outputBase.Text=name;
         displayedStamp=now;
     }
     internal void SaveSettings()
     {
         settings.output=output.Text;settings.taskCsv=true;
         settings.drawing=drawingOptions;
-        string sharedName=OutputNames.SharedBase(outputBase.Text,displayedStamp);
-        settings.outputBase=sharedName==OutputNames.DefaultCustomBase(displayedStamp)?null:sharedName;
+        settings.outputBase=null;
         settings.topmost=Topmost;
         settings.dxfBase=settings.stepBase=null;
         double savedWidth=WindowState==WindowState.Normal?ActualWidth:RestoreBounds.Width;

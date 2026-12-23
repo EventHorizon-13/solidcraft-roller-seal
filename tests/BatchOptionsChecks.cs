@@ -10,6 +10,9 @@ internal static class BatchOptionsChecks
         Directory.CreateDirectory(directory);
         if(OutputNames.FileName(null,".dxf","1027")!="辊密封_1027.dxf" ||
             OutputNames.DefaultCustomBase("1027")!="辊密封_1027_" ||
+            OutputNames.RefreshCustomBase("辊密封_1231_","1231","0101")!="辊密封_0101_" ||
+            OutputNames.RefreshCustomBase("","1231","0101")!="辊密封_0101_" ||
+            OutputNames.RefreshCustomBase("辊密封_1231_项目甲","1231","0101")!="辊密封_1231_项目甲" ||
             OutputNames.FileName("定制图.DXF",".dxf","1027")!="定制图.dxf" ||
             OutputNames.Part("A01","1027")!="辊密封_1027_A01")throw new Exception("Daily/default/custom file names are incorrect.");
         foreach(string invalid in new[]{"../escape","CON","trailing.","a/b"})
@@ -28,13 +31,27 @@ internal static class BatchOptionsChecks
         source.Entities.Add(new Insert(border,new Vector3(1000,500,0)));source.Entities.Add(new Insert(title,new Vector3(1700,520,0)));
         string template=Path.Combine(directory,"options-frame-template.dxf");source.Save(template);Dxf2010Compatibility.NormalizeRasterOwner(template);
         Projection2 Rectangle(string name,double width,double height)=>new(name,[],[new([new(0,0),new(width,0),new(width,height),new(0,height)],true,"VISIBLE")],new(0,0,width,height));
-        var front=Rectangle("front",300,100);var top=Rectangle("top",300,200);var end=Rectangle("left",200,100);
+        var front=Rectangle("front",300,100) with { Lines = [
+            new(new(100,0),new(100,90),"HIDDEN"),
+            new(new(115,90),new(115,0),"HIDDEN"),
+            new(new(150,0),new(150,100),"HIDDEN")] };
+        var top=Rectangle("top",300,200);var end=Rectangle("left",200,100);
         string result=Path.Combine(directory,"titlebar-only.dxf");
         MachiningDxf.Write(result,new("辊密封_1027_A01",front,top,end,DxfFeatureDetector.Analyze(front,top)),new(){TemplatePath=template});
         var saved=DxfDocument.Load(result)??throw new Exception("Cannot reopen titlebar-only drawing.");
         if(saved.Entities.Texts.Single() is not { Layer.Name: "FOOTER", Value: "titlebar-only" } ||
             !saved.Entities.Inserts.SelectMany(i=>i.Attributes).Any(a=>Convert.ToString(a.Value)=="辊密封A01"))
             throw new Exception("Only the file footer may appear outside the titlebar, which keeps the real part number.");
+        var hidden = saved.Entities.Lines.Where(l=>l.Layer.Name=="HIDDEN").ToArray();
+        if(hidden.Length!=3 || hidden.Count(l=>Math.Abs(Math.Sqrt(Math.Pow(l.EndPoint.X-l.StartPoint.X,2)+Math.Pow(l.EndPoint.Y-l.StartPoint.Y,2))-90)<1e-6)!=2)
+            throw new Exception("Hidden lines must preserve geometry through DXF export.");
+        foreach(var line in hidden)
+        {
+            double length=Math.Sqrt(Math.Pow(line.EndPoint.X-line.StartPoint.X,2)+Math.Pow(line.EndPoint.Y-line.StartPoint.Y,2));
+            double count=(length/line.LinetypeScale-6)/9;
+            if(Math.Abs(count-Math.Round(count))>1e-7 || count<1)
+                throw new Exception("DXF hidden-line scale did not preserve endpoint ink.");
+        }
         Console.WriteLine("PASS: daily/custom naming, six-row UTF-8 CSV, task CSV round trip, titlebar-only part name.");
     }
 

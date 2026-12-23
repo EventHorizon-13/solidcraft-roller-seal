@@ -25,6 +25,24 @@ internal static class CustomMachiningChecks
             !defaults.Distances.SequenceEqual(new double[] { 60, 120, 120, 120, 120, 60 }))
             throw new InvalidOperationException("Blank roller fields must preserve the standard layout.");
 
+        foreach (var (holeCount,left,right,chain,expected) in new (string,bool,bool,double?[],double[])[] {
+            ("3.5",false,true,[102.5,155,155,164],[102.5,155,155,164,0]),
+            ("3.5",true,false,[164,155,155,102.5],[0,164,155,155,102.5]),
+            ("3",true,true,[155,155,164],[0,155,155,164,0]),
+            ("3.5",false,true,[102.5,155,155,164,0],[102.5,155,155,164,0]),
+            ("3",true,true,[0,155,155,164],[0,155,155,164,0]),
+            ("3",true,true,[155,155,164,0],[0,155,155,164,0])
+        })
+        {
+            var row=ModelRules.DefaultRow();
+            row[1]=holeCount; row[2]="135"; row[4]=row[5]="120"; row[6]="1"; row[7]="0";
+            row[8]=left?"1":"0"; row[9]=right?"1":"0";
+            row[^1]=new CustomMachining(RollerChain:chain).Write();
+            var plan=new MachiningPlan(ModelRules.Validate([row])[0]);
+            if(!plan.Distances.SequenceEqual(expected)||plan.LeftHalf!=left||plan.RightHalf!=right||
+               plan.RollerCenters.Length!=4||plan.Length!=expected.Sum())
+                throw new Exception("Implicit zero for checked end half hole failed.");
+        }
         foreach (var (input, count, length, left, right) in new (string, double, double, bool, bool)[]
         {
             ("60,120*2,130*3,60", 6, 750, false, false),

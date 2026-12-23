@@ -2,11 +2,18 @@
 
 面向标准辊密封零件的参数化建模与工程出图工具。通过参数表或 CSV 批量管理尺寸，自动调用随包提供的 SolidCraft CLI，生成三维模型和加工图文件。
 
-**版本：2.6.13**
+**版本：2.6.19**
 
 **支持平台：** Windows 10/11（x64、ARM64 桌面版）；Linux（amd64、ARM64 命令行版）。目前没有 macOS 桌面版。
 
 [下载最新正式版](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/latest) · [查看所有版本](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases) · [查看构建与 UI 测试](https://github.com/EventHorizon-13/solidcraft-roller-seal/actions)
+
+## 2.6.19 更新日志
+
+- 直线隐藏边按几何长度对齐虚线首尾，保留实际投影端点。
+- Windows 每次启动默认输出名称为 `辊密封_MMDD_`（如 `辊密封_1223_`），本次手填名称保留，未修改的默认值跨日自动更新。
+- 已勾选端部半孔、且自定义孔距段数匹配主表孔数时，自动补齐省略的端距 0，防止漏画端孔。
+- 保留 2.6.18 标题栏属性及固定页脚。
 
 ## 2.6.13 更新日志
 
@@ -258,12 +265,12 @@
 | --- | --- |
 | `辊密封_MMDD_编号.solidcraft` | 单件原生模型 |
 | `辊密封_MMDD_编号.step` | 单件 STEP 模型（普通 STEP 导出时生成；DXF-only 模式默认跳过） |
-| `辊密封_MMDD_.step` | 组合 STEP（可关闭、可自定义文件名） |
-| `辊密封_MMDD_.dxf` | 汇总 DXF 加工图（可自定义文件名） |
-| `辊密封_MMDD_.pdf` | 多页 A4 横向加工图 PDF |
-| `辊密封_MMDD.csv` | 当前任务参数快照（可关闭） |
+| `辊密封_MMDD_.step` | Windows 组合 STEP（可关闭、可自定义文件名） |
+| `辊密封_MMDD_.dxf` | Windows 汇总 DXF 加工图（可自定义文件名） |
+| `辊密封_MMDD_.pdf` | Windows 多页 A4 横向加工图 PDF |
+| `辊密封_MMDD_.csv` | Windows 当前任务参数快照（可关闭） |
 
-`MMDD` 是生成当天的月日。Windows 版自定义文件名默认采用 `辊密封_MMDD_`，日期变化时会自动更新。组合 STEP、DXF、PDF 共用此名称。合并 STEP、CSV 导出、自定义名称、置顶和窗口宽高等设置会自动记住。
+`MMDD` 是生成当天的月日。Windows 版每次启动的默认名称采用 `辊密封_MMDD_`，未手填的默认值随日期变化自动更新；组合 STEP、DXF、PDF、CSV 共用此名称。当前运行中仍可自定义。单件模型与 Linux CLI 保留原有命名规则。合并 STEP、CSV 导出、置顶和窗口宽高等设置会自动记住。
 
 ### 发布标签
 
@@ -326,7 +333,7 @@
 本地构建桌面项目需要 .NET 10 SDK：
 
 ```powershell
-dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.6.13
+dotnet build src/SolidCraftCsvTool/SolidCraftCsvTool.csproj -c Release -p:Version=2.6.19
 ```
 
 第三方组件及许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。项目主页：[GitHub](https://github.com/EventHorizon-13/solidcraft-roller-seal)。

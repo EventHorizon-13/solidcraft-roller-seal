@@ -245,7 +245,17 @@ internal sealed class DrawingPreviewWindow : Window
         {
             Point[] line = points.ToArray();
             if (line.Length < 2) return;
-            if (line.Length == 2) { dc.DrawLine(pen, line[0], line[1]); return; }
+            if (line.Length == 2)
+            {
+                if (pen.DashStyle.Dashes.Count > 0)
+                {
+                    double length = (line[1] - line[0]).Length / pen.Thickness;
+                    double fit = HiddenLinePattern.Fit(length, 2, 2, 1);
+                    pen = pen.Clone();
+                    pen.DashStyle = new DashStyle(new[] { 2 * fit, 2 * fit }, 0);
+                }
+                dc.DrawLine(pen, line[0], line[1]); return;
+            }
             var geometry = new StreamGeometry();
             using (var context = geometry.Open())
             {

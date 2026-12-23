@@ -1,8 +1,8 @@
-name: Build and release 2.6.18
+name: Build and release 2.6.19
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, test/hiddenline-date-v2.6.19]
 permissions:
   contents: read
 
@@ -35,7 +35,7 @@ jobs:
       - name: Set release identity
         shell: pwsh
         run: |
-          "BUILD_VERSION=2.6.18" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "BUILD_VERSION=2.6.19" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $date = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'China Standard Time').ToString('yyyy-MM-dd HH:mm:ss')
           "BUILD_DATE=$date" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Verify semicircle and core regression checks
@@ -44,6 +44,8 @@ jobs:
         run: |
           dotnet run --project tests/CoreChecks.csproj -c Release "-p:Version=$env:BUILD_VERSION" -- work/core-checks
           if ($LASTEXITCODE -ne 0) { throw 'Core and semicircle regression checks failed' }
+          dotnet run --project tests/CoreChecks.csproj -c Release "-p:Version=$env:BUILD_VERSION" -- --batch-options-check work/batch-options-checks
+          if ($LASTEXITCODE -ne 0) { throw 'Filename and native hidden-line regression checks failed' }
       - name: Install open-source PDF renderer
         shell: pwsh
         run: npm install --prefix tools/pdf-export --ignore-scripts --no-audit --no-fund
@@ -137,7 +139,7 @@ jobs:
       - name: Set release identity
         shell: bash
         run: |
-          echo "BUILD_VERSION=2.6.18" >> "$GITHUB_ENV"
+          echo "BUILD_VERSION=2.6.19" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
       - name: Install open-source PDF renderer
         run: npm install --prefix tools/pdf-export --ignore-scripts --no-audit --no-fund
@@ -216,17 +218,18 @@ jobs:
             printf 'Expected four architecture packages, found %s\n' "${#files[@]}"
             exit 1
           fi
-          tag="v2.6.18"
-          title="v2.6.18"
+          tag="v2.6.19"
+          title="v2.6.19"
           cat > dist/release-notes.md <<'EOF'
-          ## v2.6.18
+          ## v2.6.19
 
           ### 变更
 
-          - 恢复旧 DXF 图框中的标题栏及图名、图号等可编辑属性，保留已有填写内容。
-          - 文件名和页码仍固定在版权栏横线上方；页脚定位不再影响标题栏识别与导出。
+          - 直线隐藏边按实际长度对齐虚线首尾，避免钻孔虚线距上轮廓留缝。
+          - Windows 默认输出文件名为辊密封_MMDD_，按本地当天日期生成，本次自定义名称保留。
+          - 自定义孔距链与已选半孔、主表孔数匹配时，自动补齐省略的零端距，防止左右端漏孔。
 
-          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.6.17...v2.6.18
+          **完整变更**：https://github.com/EventHorizon-13/solidcraft-roller-seal/compare/v2.6.18...v2.6.19
           EOF
           printf '\n源码提交：%s\n' "$GITHUB_SHA" >> dist/release-notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
