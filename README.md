@@ -1,12 +1,18 @@
 # 标准辊密封批量生成
 
+
 面向标准辊密封零件的参数化建模与工程出图工具。通过参数表或 CSV 批量管理尺寸，自动调用随包提供的 SolidCraft CLI，生成三维模型和加工图文件。
 
-**版本：2.6.19**
+**版本：2.6.20**
 
 **支持平台：** Windows 10/11（x64、ARM64 桌面版）；Linux（amd64、ARM64 命令行版）。目前没有 macOS 桌面版。
 
 [下载最新正式版](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases/latest) · [查看所有版本](https://github.com/EventHorizon-13/solidcraft-roller-seal/releases) · [查看构建与 UI 测试](https://github.com/EventHorizon-13/solidcraft-roller-seal/actions)
+
+## 2.6.20 更新：Windows 参数表行操作
+
+在参数格或行号上右键。**上/下方插入**继承选区首行/末行的参数，**复制辊密封（生成副本）**立即在选区下方生成副本，副本编号自动避重。**上移、下移**（Ctrl+Shift+↑/↓）支持连续或不连续多选，保留每个零件的隐藏尺寸、半孔和非标加工数据。
+选中行号后 Ctrl+C、在目标行 Ctrl+V 可插入完整的参数行；也可通过右键的“复制整行到剪贴板 / 粘贴为新行”操作，空表时粘贴到开头。选中普通单元格时 Ctrl+C 仍复制单元格，外部 Excel/WPS 文本按当前单元格开始粘贴覆盖。右键“粘贴单元格”可显式选择覆盖。行的插入、移动、复制和粘贴均可 Ctrl+Z 撤销、Ctrl+Y 重做。
 
 ## 2.6.19 更新日志
 

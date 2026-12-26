@@ -30,6 +30,7 @@ public partial class MainWindow
 
     void InitializeSpreadsheetInteractions()
     {
+        InitializeRowActions();
         grid.AddHandler(Control.MouseDoubleClickEvent,new MouseButtonEventHandler(ColumnHeaderDoubleClick),true);
         grid.BeginningEdit+=(_,_)=>BeginHistoryEdit();
         grid.CellEditEnding+=(_,_)=>
@@ -251,6 +252,13 @@ public partial class MainWindow
             _ = RunPreview();
             e.Handled = true;
             return;
+        }
+        if (grid.IsKeyboardFocusWithin && !grid.IsReadOnly &&
+            ((Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key is Key.Up or Key.Down) ||
+             (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.C or Key.V)))
+        {
+            try { if (HandleRowShortcut(e.Key, Keyboard.Modifiers)) { e.Handled = true; return; } }
+            catch (Exception ex) { ShowError(ex.Message); e.Handled = true; return; }
         }
         if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && grid.IsKeyboardFocusWithin && !grid.IsReadOnly)
         {
@@ -865,6 +873,7 @@ public partial class MainWindow
         bool previousHistorySuspended=historySuspended;historySuspended=true;
         try
         {
+            VerifyRowActions();
             table.Rows[0]["孔距"]="100";table.Rows[1]["孔距"]="200";
             var pair=new[]{new CellPosition(0,3),new CellPosition(1,3)};
             FillCells(pair,3,3,false);
